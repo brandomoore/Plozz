@@ -122,7 +122,7 @@ struct PlayerPresentationBackFixture: View {
             if state.provider.nextEpisode != nil {
                 marker("player-back-selected-version", state.selectedVersion ?? "none")
             }
-            if state.provider.marker != nil, let player = state.player {
+            if let player = state.player, state.provider.marker != nil || state.provider.nextEpisode != nil {
                 marker("player-marker-playhead", String(Int(player.controls.currentSeconds)))
                 marker("player-marker-focus", NSCoder.string(for: nativeFocusFrame))
                 marker("player-marker-deadline", player.controls.autoSkipAtSeconds.map { String(Int(ceil($0))) } ?? "none")
@@ -161,6 +161,7 @@ private final class PlayerPresentationBackState {
     var playlist: VideoPlaylistPlaybackContext?
     let engine = PlayerPresentationBackEngine()
     let endGate = FixtureLoadGate(notificationKey: "PLOZZ_UP_NEXT_END_NOTIFICATION")
+    let neighborGate = FixtureLoadGate(notificationKey: "PLOZZ_UP_NEXT_NEIGHBOR_NOTIFICATION")
     var player: PlayerViewModel?
     var choice: PlaybackVersionChoiceModel?
     var makeCount = 0
@@ -239,7 +240,10 @@ private final class PlayerPresentationBackState {
                 ? EngineFactory(makeNative: { _ in engine })
                 : EngineFactory(makeNative: { NativeVideoEngine(style: $0, startsMuted: true) }),
             preferencesStore: PlaybackPreferencesStore(defaults: defaults),
-            neighborResolver: { (nil, next) }, playlistContext: request.playlist
+            neighborResolver: { [neighborGate] in
+                await neighborGate.wait()
+                return (nil, next)
+            }, playlistContext: request.playlist
         )
         self.player = player
         return player

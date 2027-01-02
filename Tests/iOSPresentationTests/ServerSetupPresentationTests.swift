@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureAuth
+@testable import CloudSyncRuntime
 @testable import FeatureSettings
 @testable import FeatureSyncSetup
 import Network
@@ -14,6 +15,95 @@ import XCTest
 
 @MainActor
 final class ServerSetupPresentationTests: XCTestCase {
+    func testReceivingSetupCannotBypassLockedProfileWithoutLocalAccounts() throws {
+        let suite = "LockedReceiver.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = PlozziOSAppModel(
+            appAdmissionStore: AppAdmissionStore(defaults: defaults),
+            accountStore: AccountStore(secureStore: InMemorySecureStore()),
+            profileStore: ProfileStore(defaults: defaults)
+        )
+        let generation = app.profiles.selectionGeneration
+        var owner = app.profiles.activeProfile
+        owner.lock = try XCTUnwrap(ProfileLock.make(pin: "1234", iterations: 10))
+        app.profiles.update(owner)
+        let config = SyncSetupCoordinator().exportSnapshot(accounts: [], profiles: [Profile(name: "Guest")])
+        let transfer = SyncSetupService.ReceivedSetup(
+            config: config, secrets: nil,
+            application: SyncSetupCoordinator().apply(snapshot: config, existingAuthorizations: [:], thisDeviceID: "target")
+        )
+        XCTAssertFalse(app.canEnterApp)
+        XCTAssertTrue(app.activeProfileNeedsUnlock)
+        XCTAssertThrowsError(try app.applyReceivedSetup(transfer, generation: generation)) {
+            XCTAssertEqual($0 as? AppError, .accessRestricted)
+        }
+        XCTAssertEqual(app.profiles.profiles, [owner])
+        XCTAssertFalse(app.profiles.firstRunProfileSetupComplete)
+    }
+
+    func testSingleProfileCloudRestoreSkipsProfileConfirmationOnNextLaunch() async throws {
+        let suite = "RestoredMobileSetup.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: store)
+        let accounts = AccountStore(secureStore: InMemorySecureStore())
+        let account = Account(id: "server", server: MediaServer(
+            id: "server", name: "Server", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")), provider: .jellyfin
+        ), userID: "viewer", userName: "Viewer", deviceID: "fixture")
+        try accounts.add(account, token: "fixture")
+        profiles.setActiveAccountIDs([account.id], for: profiles.activeProfileID)
+        let restoration = InitialSetupRestoration(flag: SyncSetupFeatureFlag(defaults: defaults))
+        let confirmed = await restoration.confirmRestoredSetup(profiles) { $0 == profiles.activeProfileID }
+        XCTAssertTrue(confirmed)
+        let relaunched = PlozziOSAppModel(accountStore: accounts, profileStore: store)
+        XCTAssertTrue(relaunched.canEnterApp)
+        XCTAssertNil(relaunched.pendingFirstRunStep)
+    }
+
+    func testPairingOnlyImportsPreferencesForTransferredProfilesAfterSignInSucceeds() throws {
+        let suite = "PairedPreferences.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let owner = profiles.activeProfile
+        profiles.markFirstRunProfileSetupComplete()
+        let local = profiles.add(name: "Local")
+        let guest = Profile(name: "Guest")
+        let key = "com.plozz.playback.speed"
+        defaults.set(1.25, forKey: key)
+        let blob = try PropertyListSerialization.data(fromPropertyList: [1.5], format: .binary, options: 0)
+        let server = MediaServer(id: "server", name: "Server", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .jellyfin)
+        let account = Account(id: "account", server: server, userID: "viewer", userName: "Viewer", deviceID: "source")
+        let coordinator = SyncSetupCoordinator()
+        let snapshot = coordinator.exportSnapshot(
+            accounts: [account], profiles: [owner, guest],
+            profileSettings: [owner, local, guest].map { ProfileSettingsSnapshot(profileID: $0.id, entries: [key: blob]) }
+        )
+        let origin = LocalAuthorization.origin(of: server.baseURL)
+        let application = coordinator.apply(snapshot: snapshot, existingAuthorizations: [:], thisDeviceID: "target")
+            .markingAuthorized([account.id], deviceID: "target", origins: [account.id: [origin]])
+        let transfer = SyncSetupService.ReceivedSetup(
+            config: snapshot, secrets: SyncSecretsBundle(accounts: [
+                AccountSecret(accountID: account.id, provider: .jellyfin, token: "fixture",
+                              deviceID: account.deviceID, trustedOrigin: origin)
+            ]), application: application
+        )
+        let failed = try transfer.install(in: store, profiles: profiles, defaults: defaults) { throw AppError.invalidResponse }
+        XCTAssertTrue(failed.outcome.isTotalCredentialFailure)
+        XCTAssertFalse(profiles.profiles.contains { $0.id == guest.id })
+        XCTAssertEqual(defaults.double(forKey: key), 1.25)
+        let received = try transfer.install(in: store, profiles: profiles, defaults: defaults) {}
+        XCTAssertEqual(received.outcome.addedCredentialed, 1)
+        XCTAssertEqual(received.imported.map(\.id), [guest.id])
+        XCTAssertEqual(defaults.double(forKey: key), 1.25)
+        XCTAssertNil(defaults.object(forKey: SettingsKey.scoped(key, namespace: local.id)))
+        XCTAssertEqual(defaults.double(forKey: SettingsKey.scoped(key, namespace: guest.id)), 1.5)
+    }
+
     func testPlexSettingsRecoveryRequiresFailedLocalRouteAndDistinguishesTimeout() async throws {
         let local = try XCTUnwrap(URL(string: "https://192-168-1-2.fixture.plex.direct:32400"))
         let relay = try XCTUnwrap(URL(string: "https://relay.example"))
@@ -576,6 +666,19 @@ final class ServerSetupPresentationTests: XCTestCase {
         }
     }
 
+    func testManualReceiverShowsTheSendRouteWithoutPromisingAnOffer() async throws {
+        let app = PlozziOSAppModel()
+        let image = try await render(
+            PlozziOSSyncSetupReceiveView(appModel: app, onClose: {})
+                .environment(\.themePalette, ThemePalette.dark),
+            size: CGSize(width: 393, height: 852), light: false, exercise: tapReceiveCancel
+        )
+        let text = try recognize(image).joined(separator: " ")
+        XCTAssertTrue(text.contains("Sync & Transfer"), text)
+        XCTAssertTrue(text.contains("Send Setup"), text)
+        XCTAssertFalse(text.contains("automatically"), text)
+    }
+
     func testTVSourceLinkOpensReceivingInstructionsOnPhoneAndPad() async throws {
         let app = PlozziOSAppModel()
         let invite = SyncSetupSourceInvite()
@@ -695,7 +798,7 @@ final class ServerSetupPresentationTests: XCTestCase {
                 let buttonAfterScrolling = try self.continueFrame(in: bottom, size: size)
                 XCTAssertEqual(buttonAfterScrolling.midY, button.midY, accuracy: 3)
                 let text = try self.recognize(bottom).joined(separator: " ")
-                XCTAssertTrue(text.contains("iCloud"), "The final help text must be reachable: \(text)")
+                XCTAssertTrue(text.contains("Sync & Transfer"), "The final help text must be reachable: \(text)")
                 XCTAssertFalse(text.contains("…"), "Content must wrap rather than truncate: \(text)")
             }
             attach(image, name: "Large setup bottom \(size) \(typeSize) \(direction)")

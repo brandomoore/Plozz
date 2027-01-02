@@ -1107,7 +1107,6 @@ public struct SettingsView: View {
                 SettingsPageHeader("Sync & Transfer")
                 if let onSetSyncEnabled {
                     SettingsPanel(
-                        title: "iCloud",
                         footer: "Keep profiles, settings, watchlist, and supported sign-ins in sync across your devices."
                     ) {
                         Toggle("iCloud Sync", isOn: Binding(

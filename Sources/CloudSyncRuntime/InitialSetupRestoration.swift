@@ -105,6 +105,41 @@ public final class InitialSetupRestoration {
         }
     }
 
+    public func restoreHousehold(
+        from service: CloudConfigSyncService, credentials: ProviderCredentialSync, profiles: ProfilesModel
+    ) async -> Bool {
+        guard flag.allowsAutomaticSync, !OfflineMode.shared.isEnabled else { return false }
+        let report = activityReporter()
+        guard await service.activate(initialSetupOnly: true, onInitialSetupActivity: { await report($0) }),
+              !Task.isCancelled, flag.allowsAutomaticSync, !OfflineMode.shared.isEnabled else { return false }
+        report(nil)
+        credentials.reconcile()
+        await credentials.finishPendingRestoration()
+        guard !Task.isCancelled, flag.allowsAutomaticSync, !OfflineMode.shared.isEnabled,
+              credentials.isReadyForManualSetup else { return false }
+        return await confirmRestoredSetup(profiles) { await service.hasRestoredProfile($0) }
+    }
+
+    func confirmRestoredSetup(
+        _ profiles: ProfilesModel, wasRestored: (String) async -> Bool
+    ) async -> Bool {
+        guard !profiles.firstRunProfileSetupComplete else { return true }
+        let profile = profiles.activeProfile
+        let selection = profiles.selectionGeneration
+        guard !profile.needsSetup, await wasRestored(profile.id) else { return true }
+        guard !Task.isCancelled, flag.allowsAutomaticSync, !OfflineMode.shared.isEnabled,
+              selection == profiles.selectionGeneration, profile == profiles.activeProfile else { return false }
+        do {
+            try profiles.confirmPersistedProfile(profile)
+            profiles.markFirstRunProfileSetupComplete()
+            guard profiles.firstRunProfileSetupComplete else { throw AppError.invalidResponse }
+            return true
+        } catch {
+            PlozzLog.sync.error("Could not confirm the restored household on this device")
+            return false
+        }
+    }
+
     public func start(
         operation: @escaping @MainActor () async -> Bool,
         onRestored: @escaping @MainActor () -> Void = {}

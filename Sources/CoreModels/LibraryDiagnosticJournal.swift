@@ -65,7 +65,7 @@ public final class LibraryDiagnosticJournal: Sendable {
     }
 
     package enum TraktRead: String, Encodable, Sendable {
-        case complete, cachedComplete, partial, cachedPartial, refreshedPauses
+        case complete, cachedComplete, partial, cachedPartial, refreshedPauses, refreshedTitles
     }
 
     package struct SeriesCounts: Encodable, Sendable {

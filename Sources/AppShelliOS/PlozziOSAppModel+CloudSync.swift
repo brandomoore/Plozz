@@ -371,19 +371,12 @@ extension PlozziOSAppModel {
 
     func restoreInitialICloudSetup() {
         initialSetupRestoration.start(operation: { [weak self] in
-            guard let self, SyncSetupFeatureFlag().allowsAutomaticSync, !self.isOfflineMode,
-                  let config = self.cloudSync else { return false }
-            let report = self.initialSetupRestoration.activityReporter()
-            let fetched = await config.activate(initialSetupOnly: true, onInitialSetupActivity: { activity in
-                await report(activity)
-            })
-            guard !Task.isCancelled, SyncSetupFeatureFlag().allowsAutomaticSync else { return false }
-            report(nil)
-            self.providerCredentialSync.reconcile()
-            await self.providerCredentialSync.finishPendingRestoration()
-            return fetched && !Task.isCancelled && SyncSetupFeatureFlag().allowsAutomaticSync && !self.isOfflineMode
-                && self.providerCredentialSync.isReadyForManualSetup
+            guard let self, !isOfflineMode, let cloudSync else { return false }
+            return await initialSetupRestoration.restoreHousehold(
+                from: cloudSync, credentials: providerCredentialSync, profiles: profiles
+            )
         }, onRestored: { [weak self] in
+            self?.clearFirstRunStepIfHouseholdSetUp()
             self?.finishInitialICloudSetup()
         })
     }

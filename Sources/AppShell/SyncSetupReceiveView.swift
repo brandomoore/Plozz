@@ -12,7 +12,7 @@ struct SyncSetupReceiveView: View {
     private let onClose: () -> Void
     @State private var model: SyncSetupPairingModel
     @State private var didApply = false
-    @State private var applyError: String?
+    @State private var applyError: LocalizedStringResource?
     @State private var selectionGeneration: Int
 
     init(appState: AppState, onClose: @escaping () -> Void) {
@@ -33,7 +33,7 @@ struct SyncSetupReceiveView: View {
             get: { applyError != nil }, set: { if !$0 { applyError = nil } }
         )) {
             Button("OK", role: .cancel) {}
-        } message: { Text(verbatim: applyError ?? "") }
+        } message: { if let applyError { Text(applyError) } }
     }
 
     @ViewBuilder
@@ -118,19 +118,18 @@ struct SyncSetupReceiveView: View {
             actionTitle: pendingIDs.isEmpty ? "Start Watching" : "Continue",
             onAction: {
                 guard !didApply else { return }
-                guard appState.profilesModel.selectionGeneration == selectionGeneration,
-                      !appState.profilesModel.activeProfile.isKids,
-                      !appState.profileFlow.managementRequiresParentalPIN,
-                      appState.isActiveProfileAuthorized || !appState.canEnterApp else {
-                    applyError = "Setup access changed. Close setup and try again."
+                didApply = true
+                let outcome: SyncSetupService.ApplyOutcome
+                do { outcome = try appState.applyReceivedSetup(received, generation: selectionGeneration) }
+                catch {
+                    didApply = false
+                    applyError = ((error as? AppError) ?? .invalidResponse).userMessage
                     return
                 }
-                didApply = true
-                let outcome = appState.applyReceivedSetup(received)
                 model.recordApplication(outcome)
                 if outcome.isTotalCredentialFailure {
                     didApply = false   // allow a retry
-                    applyError = "Couldn’t finish signing in on this Apple TV. Check both devices are on the same Wi-Fi and try again."
+                    applyError = "Couldn’t open your accounts."
                 } else {
                     onClose()
                 }

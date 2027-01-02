@@ -67,6 +67,8 @@ registering destinations. Padding the stack moves retained content when
 details hide the rail.
 
 Wait for presentation and a rendered frame with content focus enabled.
+Match entry controls inside the region's scroll view. Sidebar cells can
+overlap Home in the same hosting controller.
 `Task.yield()` can return while UIKit still sees only rail rows. Wait for
 readiness notifications for loading regions, not repeated layout passes.
 Cancel startup entry once the viewer navigates.

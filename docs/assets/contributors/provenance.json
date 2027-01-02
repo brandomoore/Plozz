@@ -5,6 +5,16 @@
   "retrievedOn": "2026-11-16",
   "images": [
     {
+      "file": "sale7205.png",
+      "label": "sale7205",
+      "profile": "https://github.com/sale7205",
+      "source": "https://avatars.githubusercontent.com/u/30385370?v=4&s=256",
+      "retrievedOn": "2027-01-01",
+      "sourceSha256": "f8b6ab12898cf6835faa07bcfa89eab15f199437c71e6af624bd6d6d5ddac90f",
+      "sha256": "5308141efbe5e771e7c263c51403ec7a83f2581ab38a789a1cf423bd0f5fc6cc",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "Fletcher-Alderton.png",
       "label": "Fletcher-Alderton",
       "profile": "https://github.com/Fletcher-Alderton",

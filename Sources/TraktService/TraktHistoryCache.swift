@@ -9,6 +9,14 @@ enum TraktHistoryGroup: String, CaseIterable, Codable, Sendable {
     var movies: Bool { self == .movieWatches || self == .moviePauses }
     var type: String { movies ? "movie" : "episode" }
 
+    init(_ observation: TrackerHistoryObservation) {
+        if case .watched = observation.fact {
+            self = observation.kind == .movie ? .movieWatches : .episodeWatches
+        } else {
+            self = observation.kind == .movie ? .moviePauses : .episodePauses
+        }
+    }
+
     func stamp(_ activity: TraktHistoryActivity) -> String {
         let media = movies ? activity.movies : activity.episodes
         return playback ? media.pausedAt : media.watchedAt
@@ -51,19 +59,31 @@ actor TraktHistoryCache {
     }
 
     private let directory: URL?
+    private let now: @Sendable () -> Date
     private var memoryScope: String?
     private var memory: [TraktHistoryGroup: Entry] = [:]
     private var complete: (activity: TraktHistoryActivity, snapshot: TrackerHistorySnapshot)?
     private struct Display {
         let connection: String
+        let admission: String?
         let activity: TraktHistoryActivity
         let observations: [TrackerHistoryObservation]
+        let watches: TrackerWatchHistory.WatchPrefix
+        let savedAt: Date
         let expires: ContinuousClock.Instant
     }
+    private struct DisplayRevision: Codable {
+        let stamps: TraktHistoryActivity
+        let savedAt: Date
+    }
+    private static let displayLifetime: TimeInterval = 15 * 60
     private var display: Display?
     private(set) var generation: UInt64 = 0
 
-    init(directory: URL? = nil) { self.directory = directory }
+    init(directory: URL? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.directory = directory
+        self.now = now
+    }
 
     static var appDirectory: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -108,24 +128,79 @@ actor TraktHistoryCache {
         return complete.snapshot
     }
 
-    func displayObservations(
-        scope: String, connection: String, activity: TraktHistoryActivity, generation: UInt64
-    ) throws -> (observations: [TrackerHistoryObservation], pausesCurrent: Bool)? {
+    private func baselines(_ scope: String, admission: String?) -> (watches: TrackerHistoryBaseline, pauses: TrackerHistoryBaseline)? {
+        let folder = directory?.appendingPathComponent(scope).appendingPathComponent("display")
+        guard let watches = TrackerHistoryBaseline(directory: folder, tracker: "trakt", namespace: "watches",
+                                                  grant: scope, admission: admission),
+              let pauses = TrackerHistoryBaseline(directory: folder, tracker: "trakt", namespace: "pauses",
+                                                 grant: scope, admission: admission) else { return nil }
+        return (watches, pauses)
+    }
+
+    private func removeDisplay(_ scope: String) {
+        guard let url = directory?.appendingPathComponent(scope).appendingPathComponent("display") else { return }
+        do { try FileManager.default.removeItem(at: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile {}
+        catch { HandoffDiagnostics.emit("TRAKT_HISTORY cache-removal-failed") }
+    }
+
+    func prepareDisplay(
+        scope: String, connection: String, admission: String?, generation: UInt64
+    ) async throws {
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
-        guard memoryScope == scope, let display, display.connection == connection, display.expires > .now,
-              display.activity.movies.watchedAt == activity.movies.watchedAt,
-              display.activity.episodes.watchedAt == activity.episodes.watchedAt else { return nil }
-        return (display.observations, display.activity.sameHistory(as: activity))
+        guard memoryScope == scope else { throw TrackerHistoryError.scopeChanged }
+        if display == nil, complete == nil, let baselines = baselines(scope, admission: admission) {
+            async let watchRead = baselines.watches.load(DisplayRevision.self)
+            async let pauseRead = baselines.pauses.load(DisplayRevision.self)
+            let (watches, pauses) = await (watchRead, pauseRead)
+            try Task.checkCancellation()
+            guard generation == self.generation, memoryScope == scope else { throw TrackerHistoryError.stalePreview }
+            if display == nil, let watches, let pauses, watches.activity.savedAt == pauses.activity.savedAt,
+               watches.activity.stamps.sameWatches(as: pauses.activity.stamps),
+               !watches.observations.isEmpty || !pauses.observations.isEmpty {
+                let age = now().timeIntervalSince(watches.activity.savedAt)
+                guard (0..<Self.displayLifetime).contains(age) else { return }
+                display = Display(connection: connection, admission: admission, activity: pauses.activity.stamps,
+                                  observations: watches.observations + pauses.observations, watches: .init(count: watches.observations.count),
+                                  savedAt: watches.activity.savedAt,
+                                  expires: .now + .seconds(Self.displayLifetime - age))
+            }
+        }
+    }
+
+    func displayObservations(
+        scope: String, connection: String, admission: String?, generation: UInt64
+    ) throws -> (observations: [TrackerHistoryObservation], watches: TrackerWatchHistory.WatchPrefix, activity: TraktHistoryActivity)? {
+        guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
+        guard memoryScope == scope else { throw TrackerHistoryError.scopeChanged }
+        guard let display, display.connection == connection, display.admission == admission, display.expires > .now else { return nil }
+        return (display.observations, display.watches, display.activity)
     }
 
     func rememberDisplay(
-        _ observations: [TrackerHistoryObservation], scope: String, connection: String,
+        _ observations: [TrackerHistoryObservation], watches: TrackerWatchHistory.WatchPrefix, scope: String, connection: String, admission: String?,
         activity: TraktHistoryActivity, generation: UInt64, reusedWatches: Bool
     ) throws {
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
         guard memoryScope == scope else { return }
-        let expires = reusedWatches ? display?.expires ?? .now : .now + .seconds(900)
-        display = Display(connection: connection, activity: activity, observations: observations, expires: expires)
+        let previous = reusedWatches ? display : nil
+        if reusedWatches {
+            guard let previous, previous.connection == connection, previous.admission == admission else { return }
+            if previous.activity.sameHistory(as: activity), previous.observations == observations { return }
+        }
+        let savedAt = previous?.savedAt ?? now()
+        display = Display(connection: connection, admission: admission, activity: activity, observations: observations,
+                          watches: watches, savedAt: savedAt, expires: previous?.expires ?? .now + .seconds(Self.displayLifetime))
+        if let baselines = baselines(scope, admission: admission) {
+            let revision = DisplayRevision(stamps: activity, savedAt: savedAt)
+            if previous?.activity.sameWatches(as: activity) != true {
+                removeDisplay(scope)
+                baselines.watches.save(revision, observations: Array(observations.prefix(watches.count)))
+            } else {
+                baselines.pauses.remove()
+            }
+            baselines.pauses.save(revision, observations: Array(observations.dropFirst(watches.count)))
+        }
     }
 
     func save(_ entries: [TraktHistoryGroup: Entry], snapshot: TrackerHistorySnapshot,
@@ -133,6 +208,7 @@ actor TraktHistoryCache {
         guard entries.values.allSatisfy({ $0.invalidCount == 0 }) else { throw TrackerHistoryError.incompleteSnapshot }
         // A read started before removal must not repopulate an invalidated cache.
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
+        removeDisplay(scope)
         if memoryScope == scope {
             display = nil
             memory.merge(entries) { _, new in new }
@@ -161,7 +237,10 @@ actor TraktHistoryCache {
             else { memoryScope = nil; memory = [:] }
         }
         guard var url = directory?.appendingPathComponent(scope, isDirectory: true) else { return }
-        if let group { url.appendPathComponent(group.rawValue) }
+        if let group {
+            removeDisplay(scope)
+            url.appendPathComponent(group.rawValue)
+        }
         do { try FileManager.default.removeItem(at: url) }
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
         catch { HandoffDiagnostics.emit("TRAKT_HISTORY cache-removal-failed") }

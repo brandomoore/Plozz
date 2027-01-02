@@ -207,7 +207,7 @@ struct HomeTab: View {
             profileID: profilesModel?.activeProfileID ?? runtime.scopeKey,
             accounts: upcomingAccounts(), requestIdentity: activeSeerrIdentity,
             connectionRevision: seer.connectionRevision, language: locale.identifier,
-            regionCode: Locale.current.region?.identifier
+            regionCode: Locale.current.region?.identifier, observesHistoryInPlace: true
         )
     }
 
@@ -234,6 +234,7 @@ struct HomeTab: View {
         let scope = upcomingScopeKey
         let profileID = profilesModel?.activeProfileID
         let accounts = upcomingAccounts()
+        let historyScopes = accounts.map { $0.provider.trackerWatchHistory?.upcomingReadScope }
         let watchlist = upcomingWatchlist
         let region = Locale.current.region?.identifier
         let language = locale.identifier
@@ -241,11 +242,12 @@ struct HomeTab: View {
         let cacheScope = UpcomingFeedLoader.scopeKey(
             profileID: profileID ?? runtime.scopeKey, accounts: accounts,
             requestIdentity: identity, connectionRevision: nil, language: language,
-            regionCode: region, requestServerURL: seer.savedBaseURLString
+            regionCode: region, requestServerURL: seer.savedBaseURLString, forCache: true
         )
         let isCurrent: @MainActor @Sendable () -> Bool = {
             isProfileAuthorized() && profilesModel?.activeProfileID == profileID
                 && upcomingScopeKey == scope
+                && accounts.map { $0.provider.trackerWatchHistory?.upcomingReadScope } == historyScopes
                 && seer.requestIdentity == identity
         }
         await home.upcoming.refresh(

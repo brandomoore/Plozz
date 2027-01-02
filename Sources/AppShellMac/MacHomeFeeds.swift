@@ -226,7 +226,7 @@ final class MacHomeFeeds {
         let authorized = completeRoster && owners.allSatisfy(\.authorized)
         let denied = result.sourceFailures.values.contains { $0.values.contains(where: \.deniesLibraryAccess) }
         accessDenied = denied || !authorized
-        if !accessDenied, request.history, result.sourceFailures[.continueWatching]?.isEmpty != false,
+        if !accessDenied, !history.isRecentPreview, request.history, result.sourceFailures[.continueWatching]?.isEmpty != false,
            result.failures[.continueWatching] == nil, result.sourceHistory != nil {
             confirmedTracker = tracker
             confirmedRequest = request
@@ -282,7 +282,9 @@ final class MacHomeFeeds {
                 lastVisibility = visibility
                 let items = update.content.continueWatching.filter { $0.belongsToHomeAccounts(allowed) }
                 continuing = reconciled(items, with: mutations)
-                if update.sourceHistory != nil { DroppedShowsModel.shared.noteServerWatches(items) }
+                if update.sourceHistory != nil, !root.playback.trackerWatchHistory.isRecentPreview {
+                    DroppedShowsModel.shared.noteServerWatches(items)
+                }
             } else if !denied.isEmpty {
                 previousHistory = previousHistory.filter { allowed.contains($0.key) }
                 continuing.removeAll { !$0.belongsToHomeAccounts(allowed) }

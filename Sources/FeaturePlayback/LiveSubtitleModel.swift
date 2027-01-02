@@ -283,6 +283,15 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
     private var frames: [Frame] = []
     private var slots: [CALayer] = []
     private static let maximumFrames = 64
+    static let sampleLead = 0.16
+
+    #if os(tvOS)
+    var animatedPlayerItem: AVPlayerItem? {
+        guard case .player(let item) = clock, sampleLayer != nil, frames.count >= 3,
+              frames[2].start - frames[0].start <= Self.sampleLead else { return nil }
+        return item
+    }
+    #endif
 
     var bitmapLayout: SubtitleOverlayGeometry.BitmapLayout? {
         didSet {
@@ -293,7 +302,7 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
     }
 
     func scheduleDecoded(_ model: LiveSubtitleModel, engine: any VideoEngine) -> Bool {
-        guard model.canScheduleDecoded, let layout = bitmapLayout, !bounds.isEmpty,
+        guard model.canScheduleDecoded, var layout = bitmapLayout, !bounds.isEmpty,
               let clock = engine.decodedSubtitleClock, clock.timebase != nil else { return stopDecoded() }
         let now = clock.seconds
         let pictures = engine.decodedSubtitlePictures(from: now, through: now + 0.2)
@@ -301,6 +310,13 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
               let first = changes.first else { return stopDecoded() }
         if layout.style.positionReference != .screen, changes.contains(where: { $0.cues.first?.text != nil }) {
             return stopDecoded()
+        }
+        if layout.style.positionReference == .screen {
+            layout.activePictureRect = nil
+            if !changes.contains(where: { $0.cues.contains(where: \.isImage) }) {
+                layout.videoRect = nil
+                layout.sourceAspectRatio = nil
+            }
         }
         if decoded.isEmpty, changes.count == 1, first.cues.isEmpty { return false }
         while decoded.count > 1, decoded[1].start <= first.start { decoded.removeFirst() }
@@ -407,7 +423,7 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
         }
         // Keep the long lookahead as cropped regions, not full 4K surfaces.
         guard drawing == nil, let index = frames.firstIndex(where: { $0.start > (enqueuedThrough ?? -.infinity) }),
-              index < 10, frames[index].start <= now + 0.16 else { return }
+              index < 10, frames[index].start <= now + Self.sampleLead else { return }
         let frame = frames[index]
         let size = bounds.size
         let scale = min(traitCollection.displayScale, 3840 / max(size.width, size.height),

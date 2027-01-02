@@ -5,6 +5,7 @@ import MediaTransportCore
 public protocol ShareCatalogReading: Sendable {
     func hasCompletePlayableInventory() async -> Bool
     func libraryCounts() async -> (movies: Int, tvSeries: Int, animeSeries: Int)
+    func populatedLibraries() async -> Set<CatalogLibrary>
 
     func latest(limit: Int) async -> [MediaItem]
 
@@ -53,6 +54,7 @@ public protocol ShareCatalogReading: Sendable {
     func defaultMovieRelPath(forKey key: String) async -> String?
 
     func canonicalItemID(_ id: String) async -> String
+    func canonicalItemIDs(_ ids: [String]) async -> [String: String]
 
     func watchStateAliases(for itemIDs: [String]) async -> [String: String]
 
@@ -73,6 +75,21 @@ public protocol ShareCatalogReading: Sendable {
 extension ShareCatalogStore: ShareCatalogReading {}
 
 public extension ShareCatalogReading {
+    func canonicalItemIDs(_ ids: [String]) async -> [String: String] {
+        var result: [String: String] = [:]
+        for id in ids { result[id] = await canonicalItemID(id) }
+        return result
+    }
+
+    func populatedLibraries() async -> Set<CatalogLibrary> {
+        let counts = await libraryCounts()
+        var result = Set<CatalogLibrary>()
+        if counts.movies > 0 { result.insert(.movies) }
+        if counts.tvSeries > 0 { result.insert(.tv) }
+        if counts.animeSeries > 0 { result.insert(.anime) }
+        return result
+    }
+
     func hasCompletePlayableInventory() async -> Bool { false }
     func movieStudios(matching query: String) async throws -> [LibraryStudio] { [] }
     func studioMovies(_ studio: LibraryStudio, page: PageRequest) async throws -> MediaPage {

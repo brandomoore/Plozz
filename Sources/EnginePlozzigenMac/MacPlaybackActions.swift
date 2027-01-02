@@ -21,21 +21,20 @@ struct MacPlaybackActions: View {
     @State private var marker: MediaSegment?
     @State private var deadline: TimeInterval?
     @State private var skipped: MediaSegment?
-    @State private var nearEnd = false
+    @State private var window = UpNextWindow.outside
     @State private var dismissed = false
-    @State private var next: MacNextVideo?
+    @State private var lookup: UpNextLookup<MacNextVideo> = .pending
+
+    private var upNextHasPriority: Bool {
+        window == .offering && !dismissed && lookup.reservesPrompt
+    }
 
     var body: some View {
-        VStack(alignment: .trailing) {
-            if let marker {
-                HStack {
-                    if deadline != nil {
-                        Button("Cancel automatic skip") { deadline = nil }
-                    }
-                    Button { skip(marker) } label: { Text(marker.kind.skipActionLabel) }
-                }
+        HStack {
+            if deadline != nil {
+                Button("Cancel automatic skip") { deadline = nil }
             }
-            if nearEnd, !dismissed, let next {
+            if upNextHasPriority, let next = lookup.item {
                 HStack {
                     Button(action: next.play) { Label { Text(next.label) } icon: { Image(systemName: "forward.end.fill") } }
                         .accessibilityIdentifier("play-up-next")
@@ -45,20 +44,23 @@ struct MacPlaybackActions: View {
                 .disabled(!player.canChangeStream)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { upNextHeight = $0 }
                 .onDisappear { upNextHeight = 0 }
+            } else if !upNextHasPriority, let marker {
+                Button { skip(marker) } label: { Text(marker.kind.skipActionLabel) }
             }
         }
         .controlSize(.large)
         .modifier(MacPlayerRollover())
         .onReceive(player.engine.clock.$sourceTime, perform: update)
-        .task(id: nearEnd && !dismissed) {
-            next = nil
-            guard nearEnd, !dismissed, let resolve = player.upNext else { return }
+        .task(id: window != .outside && !dismissed) {
+            guard window != .outside, !dismissed, let resolve = player.upNext else { return }
             do {
                 let result = try await resolve()
                 try Task.checkCancellation()
-                next = result
+                lookup = .resolved(result)
             } catch {
-                if !Task.isCancelled { PlozzLog.playback.error("Couldn’t load the next video.") }
+                guard !Task.isCancelled else { return }
+                lookup = .resolved(nil)
+                PlozzLog.playback.error("Couldn’t load the next video.")
             }
         }
     }
@@ -74,11 +76,13 @@ struct MacPlaybackActions: View {
         guard player.pendingPosition == nil, !player.scrubbing, position.isFinite else { return }
         let settings = player.panelSettings
         let credits = player.segments.last { $0.kind == .credits }
-        let duration = player.engine.duration
-        let shouldOffer = settings.showUpNextCard && player.upNext != nil &&
-            duration.isFinite && position > 0 && position < duration &&
-            (duration - position <= Double(settings.upNextLeadSeconds) || credits.map { position >= $0.start } == true)
-        if nearEnd != shouldOffer { nearEnd = shouldOffer }
+        let phase: UpNextWindow = settings.showUpNextCard && player.upNext != nil
+            ? .init(position: position, duration: player.engine.duration, creditsStart: credits?.start,
+                    lead: Double(settings.upNextLeadSeconds)) : .outside
+        if window != phase {
+            if phase == .outside { lookup = .pending }
+            window = phase
+        }
         if let skipped, !skipped.contains(position) { self.skipped = nil }
         let modes = settings.skipMarkerModes(for: player.category)
         let current = player.segments.activeSkippable(at: position)

@@ -498,7 +498,10 @@ struct ProductionHomeFixture: View {
                 || ProcessInfo.processInfo.arguments.contains("--hero-showcase-latency-probe") else { return }
             do {
                 try await Task.sleep(for: .seconds(3))
-                await Self.probeHeroShowcaseFocus(onLatencyReport: { heroBoundaryLatencyReport = $0 })
+                await Self.probeHeroShowcaseFocus(onLatencyReport: {
+                    heroBoundaryLatencyReport = $0
+                    ScanNavigationProbe.shared.boundaryReport($0)
+                })
             } catch {
                 print("HERO_STAGE_PROBE cancelled: \(error)")
             }

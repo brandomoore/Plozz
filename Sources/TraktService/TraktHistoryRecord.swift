@@ -72,6 +72,7 @@ struct TraktCorrectedWatchTotal: Error {
     let ids: Set<Int>
     let count: Int
     let disputedIDs: Set<Int>
+    var truncatedTotal: Int?
 }
 
 @MainActor
@@ -89,6 +90,7 @@ final class TraktHistoryReadCooldown {
 
 @MainActor
 final class TraktHistoryReadAttempt {
+    nonisolated let previewShows = SharedAsyncRequests<Int, [TraktHistoryRecord]>()
     private let cooldown: TraktHistoryReadCooldown
     private var retriedRateLimit = false
     private var retriedTransient = false
@@ -135,8 +137,138 @@ final class TraktHistoryReadAttempt {
 }
 
 extension TraktClient {
+    func upcomingPage(
+        _ page: [TraktHistoryRecord], pauses: [TrackerHistoryObservation], token: String,
+        checkCurrency: @escaping @Sendable () async throws -> Bool,
+        validate: @escaping @Sendable () async throws -> Void
+    ) -> TrackerWatchHistory.UpcomingPreview.Page? {
+        guard let observations = try? page.map({ try $0.observation(playback: false) }),
+              !pauses.contains(where: { $0.kind == .episode && $0.seriesIdentities.isEmpty }) else { return nil }
+        let paused = Set(pauses.flatMap(\.seriesIdentities))
+        var seen = Set<Int>()
+        var shows: [[MediaIdentity]] = []
+        for (record, observation) in zip(page, observations) {
+            guard let id = record.show?.ids.trakt, seen.insert(id).inserted,
+                  paused.isDisjoint(with: observation.seriesIdentities) else { continue }
+            shows.append(observation.seriesIdentities)
+        }
+        guard !shows.isEmpty else { return nil }
+        return .init(shows: shows) { identities in
+            guard let id = identities.compactMap({ identity -> Int? in
+                if case .external("trakt", let value) = identity { return Int(value) }
+                return nil
+            }).first, let first = page.first(where: { $0.show?.ids.trakt == id }),
+                  try first.observation(playback: false).seriesIdentities == identities else { return [] }
+            let records = try await verifiedShowHistory(id, page: page, token: token, validate: validate)
+            let watches = try records.map { try $0.observation(playback: false) }
+            guard !watches.isEmpty, watches.allSatisfy({ $0.seriesIdentities == identities }),
+                  try await checkCurrency() else { return [] }
+            try await validate()
+            return watches
+        }
+    }
+
+    func publishRecent(
+        _ page: [TraktHistoryRecord], pauses: [TrackerHistoryObservation], token: String,
+        checkCurrency: @Sendable () async throws -> Bool, validate: @escaping @Sendable () async throws -> Void,
+        publish: @Sendable (TrackerWatchHistory.Read, Date) async -> Void, connectionID: String
+    ) async throws {
+        let show = try await leadingShowHistory(page, token: token, validate: validate)
+        guard let recent = Self.recentHistory(page, pauses: pauses, show: show) else { return }
+        let current: Bool
+        do { current = try await checkCurrency() }
+        catch let error as AppError where !error.interruptsAccountReads && !error.deniesLibraryAccess {
+            HandoffDiagnostics.emit("TRAKT_HISTORY skip=preview-activity")
+            return
+        } catch let error as URLError where error.code != .cancelled {
+            HandoffDiagnostics.emit("TRAKT_HISTORY skip=preview-transport")
+            return
+        } catch TrackerHistoryError.incompleteSnapshot {
+            HandoffDiagnostics.emit("TRAKT_HISTORY skip=incomplete-preview-activity")
+            return
+        }
+        guard current else { throw TraktHistoryDiagnostics.incomplete("activity", "changed-during-read") }
+        try await validate()
+        await publish(.partialTrakt(connectionID: connectionID, observations: recent.observations), recent.after)
+    }
+
+    func leadingShowHistory(
+        _ page: [TraktHistoryRecord], token: String, validate: @escaping @Sendable () async throws -> Void
+    ) async throws -> [TraktHistoryRecord] {
+        guard let first = page.first, first.type == "episode", let id = first.show?.ids.trakt, id > 0,
+              let date = first.watchedAt.flatMap(Self.parseTimestamp),
+              let cutoff = page.last?.watchedAt.flatMap(Self.parseTimestamp), date > cutoff else { return [] }
+        return try await verifiedShowHistory(id, page: page, token: token, validate: validate)
+    }
+
+    private func verifiedShowHistory(
+        _ id: Int, page: [TraktHistoryRecord], token: String, validate: @escaping @Sendable () async throws -> Void
+    ) async throws -> [TraktHistoryRecord] {
+        @Sendable func read() async throws -> [TraktHistoryRecord] {
+            try await paginatedGET(
+                path: "/users/me/history/shows/\(id)", accessToken: token, requiresCompleteEvidence: true,
+                singlePageOnly: true, validateScope: validate
+            )
+        }
+        do {
+            let records: [TraktHistoryRecord]
+            if let historyRead { records = try await historyRead.previewShows.run(key: id, operation: read) }
+            else { records = try await read() }
+            try await validate()
+            guard records.allSatisfy({ $0.type == "episode" && $0.show?.ids.trakt == id }),
+                  page.filter({ $0.show?.ids.trakt == id }).allSatisfy(records.contains) else { return [] }
+            return records
+        } catch let error as AppError where !error.interruptsAccountReads && !error.deniesLibraryAccess {
+            HandoffDiagnostics.emit("TRAKT_HISTORY skip=show-preview")
+        } catch TrackerHistoryError.incompleteSnapshot {
+            HandoffDiagnostics.emit("TRAKT_HISTORY skip=incomplete-show-preview")
+        } catch let error as URLError where error.code != .cancelled {
+            HandoffDiagnostics.emit("TRAKT_HISTORY skip=unavailable-show-preview")
+        }
+        return []
+    }
+
+    static func recentHistory(
+        _ page: [TraktHistoryRecord], pauses: [TrackerHistoryObservation], show: [TraktHistoryRecord] = []
+    ) -> (observations: [TrackerHistoryObservation], after: Date)? {
+        guard let cutoff = page.last?.watchedAt.flatMap(parseTimestamp) else { return nil }
+        guard var recent = try? show.map({ try $0.observation(playback: false) }) else { return nil }
+        var previous = Date.distantFuture
+        var latestUnverifiedEpisode = cutoff
+        for record in page {
+            guard let row = try? record.observation(playback: false),
+                  case .watched(let date?) = row.fact, date <= previous else { return nil }
+            if date > cutoff {
+                if row.kind == .movie { recent.append(row) }
+                else if show.isEmpty || record.show?.ids.trakt != show.first?.show?.ids.trakt {
+                    latestUnverifiedEpisode = max(latestUnverifiedEpisode, date)
+                }
+            }
+            previous = date
+        }
+        let verifiedSeries = Set(recent.flatMap(\.seriesIdentities))
+        var hasCandidate = !show.isEmpty && (page.first?.watchedAt.flatMap(parseTimestamp) ?? .distantPast) > latestUnverifiedEpisode
+        for pause in pauses {
+            switch pause.fact {
+            case .pausedPercentage(let percent, let date?), .resumePercentage(let percent, let date?):
+                guard percent > 0 && percent < 100 else { continue }
+                // An older pause on the verified show can suppress an otherwise incorrect Next Up.
+                if date > latestUnverifiedEpisode || !verifiedSeries.isDisjoint(with: pause.seriesIdentities) {
+                    recent.append(pause)
+                    if date > latestUnverifiedEpisode { hasCandidate = true }
+                }
+            default: return nil
+            }
+        }
+        guard hasCandidate, Set(recent.map(\.recordID)).count == recent.count else { return nil }
+        return (recent, latestUnverifiedEpisode)
+    }
+
     func readPage(_ endpoint: Endpoint, validate: @Sendable () async throws -> Void) async throws -> (Data, HTTPURLResponse) {
-        guard let historyRead, endpoint.method == .get else { return try await http.sendRaw(endpoint, baseURL: config.apiBaseURL) }
+        guard let historyRead, endpoint.method == .get else {
+            try await validate()
+            return try await http.sendRaw(endpoint, baseURL: config.apiBaseURL)
+        }
         while true {
             try await validate()
             try await historyRead.beginGET(endpoint.path)
@@ -211,7 +343,7 @@ extension TraktClient {
         } catch is TraktFilteredPaginationChanged {
             LibraryDiagnosticJournal.shared.recordHistory(.traktValidation(.init("watch-categories", "pagination-changed")))
         }
-        guard coversKnown, !verified.isEmpty, verified.count <= 100_000 else {
+        guard coversKnown, verified.count >= (correction.truncatedTotal ?? 1), verified.count <= 100_000 else {
             throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
         }
         return (verified.values.sorted { $0.id < $1.id }, false)
@@ -224,7 +356,9 @@ extension TraktClient {
     ) async throws -> [TraktHistoryRecord]? {
         var partition: [Int: TraktHistoryRecord] = [:]
         var movieCount = 0
-        for group in [TraktHistoryGroup.movieWatches, .episodeWatches] {
+        let episodesFirst = correction.truncatedTotal != nil && verified.values.count { $0.type == "episode" } > verified.count / 2
+        let groups: [TraktHistoryGroup] = episodesFirst ? [.episodeWatches, .movieWatches] : [.movieWatches, .episodeWatches]
+        for group in groups {
             let records: [TraktHistoryRecord] = try await paginatedGET(
                 path: "/users/me/history/\(group.movies ? "movies" : "episodes")",
                 accessToken: accessToken, requiresCompleteEvidence: true,
@@ -248,7 +382,7 @@ extension TraktClient {
             movies: movieCount, episodes: partition.count - movieCount,
             matchesOriginal: matchesOriginal, matchesRanges: matchesRanges
         ))
-        guard matchesOriginal || (matchesRanges && includesKnown) else { return nil }
+        guard matchesOriginal || (matchesRanges && includesKnown && partition.count >= (correction.truncatedTotal ?? 0)) else { return nil }
         return partition.values.sorted { $0.id < $1.id }
     }
 }
@@ -350,8 +484,8 @@ extension TraktIDs {
     }
 }
 
-struct TraktHistoryActivity: Decodable, Equatable, Sendable {
-    struct MediaActivity: Decodable, Equatable, Sendable {
+struct TraktHistoryActivity: Codable, Equatable, Sendable {
+    struct MediaActivity: Codable, Equatable, Sendable {
         let watchedAt: String
         let pausedAt: String
         enum CodingKeys: String, CodingKey {
@@ -365,6 +499,10 @@ struct TraktHistoryActivity: Decodable, Equatable, Sendable {
 
     func sameHistory(as other: Self) -> Bool {
         movies == other.movies && episodes == other.episodes
+    }
+
+    func sameWatches(as other: Self) -> Bool {
+        movies.watchedAt == other.movies.watchedAt && episodes.watchedAt == other.episodes.watchedAt
     }
 
     func validate() throws {

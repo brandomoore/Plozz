@@ -480,7 +480,7 @@ final class SubtitleControlAvoidanceHostedTests: XCTestCase {
         )
         let host = UIHostingController(rootView: ZStack {
             LiveSubtitleOverlay(model: subtitles, controls: model)
-            UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: { _ in }, onPlayPause: {})
+            UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: {}, onPlayPause: {})
         }.transaction { $0.disablesAnimations = true })
         host.safeAreaRegions = []
         window.rootViewController = host

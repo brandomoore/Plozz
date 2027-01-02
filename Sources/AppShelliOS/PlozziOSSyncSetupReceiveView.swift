@@ -16,7 +16,8 @@ struct PlozziOSSyncSetupReceiveView: View {
     let sourceInvite: SyncSetupSourceInvite?
     @State private var model: SyncSetupPairingModel
     @State private var didApply = false
-    @State private var applyError: String?
+    @State private var applyError: LocalizedStringResource?
+    @State private var selectionGeneration: Int
 
     init(
         appModel: PlozziOSAppModel,
@@ -28,6 +29,7 @@ struct PlozziOSSyncSetupReceiveView: View {
         self.requestedServer = requestedServer
         self.sourceInvite = sourceInvite
         self.onClose = onClose
+        _selectionGeneration = State(initialValue: appModel.profiles.selectionGeneration)
         _model = State(initialValue: SyncSetupPairingModel(service: appModel.syncSetup))
     }
 
@@ -54,7 +56,7 @@ struct PlozziOSSyncSetupReceiveView: View {
                     get: { applyError != nil }, set: { if !$0 { applyError = nil } }
                 )) {
                     Button("OK", role: .cancel) {}
-                } message: { Text(verbatim: applyError ?? "") }
+                } message: { if let applyError { Text(applyError) } }
         }
         .task { await receive() }
         .onDisappear { model.stopReceiving() }
@@ -117,13 +119,6 @@ struct PlozziOSSyncSetupReceiveView: View {
         }
     }
 
-    private var waitingSubtitle: LocalizedStringResource {
-        if let name = requestedServer?.serverName {
-            return "Open Plozz on your Apple TV or another signed-in device and it’ll offer to add “\(name)” here automatically."
-        }
-        return "Open Plozz on your Apple TV or another signed-in device and it’ll offer to set this one up automatically."
-    }
-
     private func waiting(code: String, invite: SyncPairingInvite) -> some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -134,7 +129,7 @@ struct PlozziOSSyncSetupReceiveView: View {
                     .font(.largeTitle.bold())
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.primaryText)
-                Text(waitingSubtitle)
+                Text("On your other device, open Settings > Sync & Transfer > Send Setup.")
                     .font(.body)
                     .foregroundStyle(palette.secondaryText)
                     .multilineTextAlignment(.center)
@@ -151,10 +146,6 @@ struct PlozziOSSyncSetupReceiveView: View {
                         .foregroundStyle(palette.secondaryText)
                     ConnectionCodeView(SyncPairingCode.grouped(code), size: 32)
                 }
-                Text("On your other device, open Settings > Sync & Transfer > Send Setup.")
-                    .font(.footnote).foregroundStyle(palette.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(24)
             .frame(maxWidth: .infinity)
@@ -198,14 +189,23 @@ struct PlozziOSSyncSetupReceiveView: View {
         ) {
             guard !didApply else { return }
             didApply = true
-            let outcome = appModel.applyReceivedSetup(received, restrictToAccountID: requestedServer?.id)
+            let outcome: SyncSetupService.ApplyOutcome
+            do {
+                outcome = try appModel.applyReceivedSetup(
+                    received, generation: selectionGeneration, restrictToAccountID: requestedServer?.id
+                )
+            } catch {
+                didApply = false
+                applyError = ((error as? AppError) ?? .invalidResponse).userMessage
+                return
+            }
             model.recordApplication(outcome)
             let failed = requestedServer != nil && pendingIDs.isEmpty
                 ? outcome.addedCredentialed == 0
                 : outcome.isTotalCredentialFailure
             if failed {
                 didApply = false   // allow a retry
-                applyError = "Couldn’t finish signing in on this device. Check both devices are on the same Wi-Fi and try again."
+                applyError = "Couldn’t open your accounts."
             } else {
                 onClose()
             }

@@ -11,7 +11,7 @@ public struct HomeAggregator: Sendable {
     private let includesServerRows: Bool
     package var historyOrigin = ContinueWatchingOrigin()
     package var previousHistory: [String: [MediaItem]] = [:]
-    package var onLeadingTrackerItems: (@Sendable ([MediaItem]) async -> Void)?
+    package var onLeadingTrackerItems: (@Sendable (Int, [MediaItem]?, Date?) async -> Void)?
 
     package init(prepareCovers: @escaping PrepareCovers) {
         self.prepareCovers = prepareCovers
@@ -853,10 +853,16 @@ public struct HomeAggregator: Sendable {
                     switch feed {
                     case .continueWatching:
                         if provider.trackerWatchHistory?.enabled == true {
-                            items = try await trackerFeeds[index].items(
+                            let preview: (@Sendable ([MediaItem], Date) async -> Void)?
+                            if let receive = plan.onLeadingTrackerItems {
+                                preview = { items, bound in await receive(index, items, bound) }
+                            } else {
+                                preview = nil
+                            }
+                            items = try await trackerFeeds[index].rankedItems(
                                 visibility.trackerContinueWatchingShelf(for: resolved),
                                 excluding: visibility.excludedLibraryIDs(for: resolved.account.id),
-                                limit: continueWatchingLimit, onLeadingItems: plan.onLeadingTrackerItems
+                                limit: continueWatchingLimit, preview: preview
                             )
                         } else if visibility.mergesNextUpRows {
                             items = try await provider.homeContinueWatching(
@@ -935,6 +941,13 @@ public struct HomeAggregator: Sendable {
                 }
             }
             let result = captured.result.mapError { ($0 as? AppError) ?? .unknown("") }
+            if let receive = plan.onLeadingTrackerItems {
+                switch result {
+                case .success(let payload): await receive(index, payload.items, nil)
+                case .failure(.rateLimited): await receive(index, [], nil)
+                case .failure: await receive(index, nil, nil)
+                }
+            }
             var diagnostic: LibraryLoadDiagnostic?
             if case let .failure(error) = result, error != .cancelled {
                 diagnostic = .init(provider: provider.kind, operation: .homeContinueWatching, failures: [
@@ -1294,18 +1307,15 @@ public struct HomeAggregator: Sendable {
     /// Use each card's own recency, never a neighboring show's. Keep ties stable and
     /// untimestamped suggestions last in incoming order.
     public static func sortedByRecency(_ items: [MediaItem]) -> [MediaItem] {
-        items.enumerated().sorted { lhs, rhs in
-            switch (lhs.element.lastPlayedAt, rhs.element.lastPlayedAt) {
-            case let (l?, r?):
-                return l == r ? lhs.offset < rhs.offset : l > r
-            case (.some, nil):
-                return true
-            case (nil, .some):
-                return false
-            case (nil, nil):
-                return lhs.offset < rhs.offset
-            }
-        }.map(\.element)
+        func newer(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
+            guard let left = lhs.lastPlayedAt else { return false }
+            guard let right = rhs.lastPlayedAt else { return true }
+            return left > right
+        }
+        for i in items.indices.dropFirst() where newer(items[i], items[i - 1]) {
+            return items.sorted(by: newer)
+        }
+        return items
     }
 
     // MARK: - Merge

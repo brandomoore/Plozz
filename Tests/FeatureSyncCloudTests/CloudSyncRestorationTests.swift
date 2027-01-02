@@ -20,6 +20,33 @@ final class CloudSyncRestorationTests: XCTestCase {
               isEnabled: { false }, captureRecords: { $0 }, applyRecords: { _ in })
     }
 
+    func testRestorationRecognizesOnlyCompleteServerProfilesAcrossRetries() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var ledger = SyncLedger()
+        let ready = Profile(name: "Ready")
+        var pending = Profile(name: "Pending")
+        pending.needsSetup = true
+        let records = try [ready, pending].map { profile in
+            SyncRemoteRecord(recordName: "profile:\(profile.id)", value: try XCTUnwrap(CanonicalJSON.encode(ProfileSyncDTO(profile: profile))),
+                             editedAt: 1, systemFields: Data())
+        }
+        _ = ledger.applyFetched(saved: records, deleted: [], now: 1)
+        try JSONEncoder().encode(PrimaryState(ledger: ledger)).write(to: file)
+        var config = configuration(file)
+        config.isEnabled = { true }
+        let service = CloudConfigSyncService(config)
+        let admitted = await service.confirmAccountIdentity("account", reverifyIdentity: { "account" })
+        XCTAssertTrue(admitted)
+        _ = try await service.restoredLedgers()
+        let complete = await service.hasRestoredProfile(ready.id)
+        let unfinished = await service.hasRestoredProfile(pending.id)
+        let missing = await service.hasRestoredProfile("local-only")
+        XCTAssertTrue(complete)
+        XCTAssertFalse(unfinished)
+        XCTAssertFalse(missing)
+    }
+
     func testConstructionDoesNotReadFilesAndRestoreHappensOnce() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

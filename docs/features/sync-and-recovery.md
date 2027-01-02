@@ -25,10 +25,11 @@ Plozz remembers that choice on this device. Changing sync later is in
 
 For a one-time copy, even with different Apple Accounts, choose **Receive Setup**
 in **Setup Options** or **Settings → Sync & Transfer**. On the sending device
-open **Settings → Sync & Transfer → Send Setup**. Use the invitation or code
-and compare the codes before approving. The copy can include profiles and
-supported sign-ins. It doesn't link Apple Accounts or change either device's
-sync preference.
+open **Settings → Sync & Transfer → Send Setup**. Scan the QR code or enter
+the pairing code and compare the codes before approving. This works without
+waiting for an automatic offer. The copy can include profiles and supported
+sign-ins. It keeps a configured receiver's default profile preferences and
+doesn't link Apple Accounts or change either device's sync preference.
 
 If a library won’t open, check **Servers to Set Up** and the active
 profile’s sources. Pair Silo separately on each device. To compare sync
@@ -47,6 +48,12 @@ back and reopen it. Verify it stays off after setup and relaunch and
 **Receive Setup** still works. Contrast with leaving it on: complete setup,
 then open a new installation on the same Apple Account. Expect restoration
 without choosing a source or pairing devices; locked profiles still need a PIN.
+Relaunch with a single restored profile and a working source. Profile
+confirmation must not return.
+
+For a one-time transfer, set different themes on two configured default
+profiles. Receive the setup with sync off. Check the receiver keeps its
+theme and sync stays off. A failed sign-in must not import preferences.
 
 With iCloud Sync on, select the same Plozz profile on both devices and
 keep a second profile for comparison.

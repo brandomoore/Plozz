@@ -19,6 +19,7 @@ enum IPTVMapping {
         }
         let name = value.text("name") ?? nativeID
         let prefix = kind == .series ? "series" : kind == .movie ? "movie" : "live"
+        let isLive = library == "live"
         var record = IPTVRecord(
             item: MediaItem(
                 id: prefix + ":" + nativeID, title: name, kind: kind,
@@ -30,7 +31,8 @@ enum IPTVMapping {
                     .map { Date(timeIntervalSince1970: $0) })
             ),
             streamID: nativeID, container: value.text("container_extension"),
-            guideID: value.text("epg_channel_id"), isLive: library == "live"
+            guideID: value.text("epg_channel_id"),
+            channelNumber: isLive ? channelNumber(value["num"]) : nil, isLive: isLive
         )
         if record.isLive, nativeID.utf8.count <= 32, nativeID.utf8.allSatisfy({ (48...57).contains($0) }),
            value.integer("tv_archive") == 1, let days = archiveDays(value["tv_archive_duration"]),
@@ -40,6 +42,21 @@ enum IPTVMapping {
         }
         record = enrich(record, with: value)
         return record
+    }
+
+    private static func channelNumber(_ field: IPTVValue?) -> Int? {
+        let number: Int?
+        switch field {
+        case .text(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            number = trimmed.utf8.allSatisfy({ (48...57).contains($0) }) ? Int(trimmed) : nil
+        case .number(let value):
+            number = Int(exactly: value)
+        default:
+            number = nil
+        }
+        guard let number, number > 0 else { return nil }
+        return number
     }
 
     private static func archiveDays(_ field: IPTVValue?) -> Int? {
@@ -160,6 +177,24 @@ enum IPTVMapping {
                            guideID: channel.guideID, guideName: channel.guideName, guideCountry: channel.country,
                            channelNumber: channel.number, isLive: live,
                            replay: live ? channel.replayTemplate.map(IPTVReplaySource.playlist) : nil)]
+    }
+
+    static func playlistEndpointID(_ url: URL, secrets: Set<String>) -> String {
+        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let rotating = ["exp", "expiry", "hdnts", "hdnea", "hdntl"]
+        func stable(_ value: String) -> String {
+            !value.isEmpty && secrets.contains(value) ? "<credential>" : value
+        }
+        var endpoint = URLComponents()
+        endpoint.host = parts?.host?.lowercased()
+        endpoint.port = parts?.port
+        endpoint.path = url.path.components(separatedBy: "/").map(stable).joined(separator: "/")
+        let query = parts?.queryItems?.filter {
+            !SensitiveQueryPolicy.isSensitive($0.name) && !rotating.contains($0.name.lowercased())
+        }.map { URLQueryItem(name: $0.name, value: $0.value.map(stable)) }
+            .sorted { ($0.name, $0.value ?? "") < ($1.name, $1.value ?? "") }
+        if let query, !query.isEmpty { endpoint.queryItems = query }
+        return digest(endpoint.string ?? url.absoluteString)
     }
 
     private static func episodeIdentity(_ name: String, attributes: [String: String])

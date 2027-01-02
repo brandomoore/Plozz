@@ -23,7 +23,7 @@ final class PlayerSkipMarkerHostedTests: XCTestCase {
                 Color.black
                 PlayerControls(model: model, palette: .dark, actions: .init(), onExitToSurface: {})
                     .allowsHitTesting(false)
-                UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: { _ in }, onPlayPause: {})
+                UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: {}, onPlayPause: {})
             })
             window.makeKeyAndVisible()
             window.layoutIfNeeded()

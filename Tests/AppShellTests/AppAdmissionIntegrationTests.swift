@@ -7,6 +7,7 @@ import XCTest
 @testable import TopShelfKit
 @testable import AppRuntime
 @testable import AppShell
+@testable import FeatureSyncSetup
 @testable import FeatureLiveTVCore
 
 private struct OnboardingLibraryProvider: MediaProvider {
@@ -41,12 +42,16 @@ final class AppAdmissionIntegrationTests: XCTestCase {
     private final class AdmissionMembershipStore: SecureStoring, @unchecked Sendable {
         private let storage = InMemorySecureStore()
         var failMembershipReads = false
+        var failMembershipWrites = false
         var failRosterReads = false
         var failRosterWrites = false
         var failLegacyPINReads = false
         var failBestEffortRosterReads = false
 
         func setString(_ value: String, for key: String) throws {
+            if failMembershipWrites, key.hasPrefix("com.plozz.profile.activeAccounts.") {
+                throw CocoaError(.fileWriteUnknown)
+            }
             if failRosterWrites, key == "com.plozz.profiles.v1" { throw CocoaError(.fileWriteUnknown) }
             try storage.setString(value, for: key)
         }
@@ -397,6 +402,33 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         XCTAssertEqual(Set(profiles.profiles.map(\.id)), before)
         XCTAssertEqual(try profiles.confirmedSourceMembership(for: first.id), [account.id])
         if !currentSharesUser { XCTAssertEqual(try profiles.confirmedSourceMembership(for: second.id), []) }
+    }
+
+    func testFailedTransferMembershipWriteCannotFinishSetupOrReplacePreferences() throws {
+        let secure = AdmissionMembershipStore()
+        let harness = try makeHarness(profileSecrets: secure)
+        let owner = harness.profiles.activeProfile
+        harness.profiles.setActiveAccountIDs(["local"], for: owner.id)
+        let key = "com.plozz.playback.speed"
+        let blob = try PropertyListSerialization.data(fromPropertyList: [1.5], format: .binary, options: 0)
+        let snapshot = SyncSetupCoordinator().exportSnapshot(
+            accounts: [], profiles: [owner], profileSettings: [.init(profileID: owner.id, entries: [key: blob])],
+            profileMemberships: [owner.id: []]
+        )
+        let transfer = SyncSetupService.ReceivedSetup(
+            config: snapshot, secrets: nil,
+            application: SyncSetupCoordinator().apply(snapshot: snapshot, existingAuthorizations: [:], thisDeviceID: "target")
+        )
+        secure.failMembershipWrites = true
+        XCTAssertThrowsError(try transfer.install(in: harness.accounts, profiles: harness.profiles, defaults: harness.defaults) {}) {
+            XCTAssertEqual($0 as? ProfilesModel.AccountSelectionError, .unavailable)
+        }
+        XCTAssertFalse(harness.profiles.firstRunProfileSetupComplete)
+        XCTAssertNil(harness.defaults.object(forKey: key))
+        secure.failMembershipWrites = false
+        _ = try transfer.install(in: harness.accounts, profiles: harness.profiles, defaults: harness.defaults) {}
+        XCTAssertEqual(try harness.profiles.confirmedSourceMembership(for: owner.id), [])
+        XCTAssertEqual(harness.defaults.double(forKey: key), 1.5)
     }
 
     func testPlexEnrollmentAfterAnUnreadableLaunchPreservesTheHouseholdAndRequiresItsPIN() async throws {

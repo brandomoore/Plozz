@@ -396,25 +396,12 @@ final class MacCloudSync {
         guard transfer.application.authorizedAuthorizations.allSatisfy({ !existing.contains($0.id) }) else {
             throw AppError.accessRestricted
         }
-        let outcome = transfer.installAccounts(in: store, restrictingTo: server?.id) {
-            try profiles.prepareSourceMemberships { try store.legacySourceSelection() }
-        }
-        guard !outcome.isTotalCredentialFailure else { return outcome }
-        var descriptors = PendingSyncedServersStore(defaults: defaults)
-        transfer.retainPendingServers(in: &descriptors, restrictToAccountID: server?.id)
         do {
-            profiles.importProfiles(incoming)
-            for profile in incoming {
-                guard let local = profiles.profiles.first(where: { $0.id == profile.id }) else { throw AppError.invalidResponse }
-                try profiles.confirmPersistedProfile(local)
-                if configured && profile.id == ProfileStore.defaultProfileID { continue }
-                if let snapshot = config.profileSettings.first(where: { $0.profileID == profile.id }) {
-                    ProfileSettingsTransfer.apply(snapshot.entries, namespace: local.settingsNamespace(isDefault: profiles.isDefault(local)),
-                                                  defaults: defaults)
-                }
-            }
-            profiles.applySetupMemberships(from: config, receiverWasConfigured: configured, restrictToAccountID: server?.id)
-            _ = try profiles.confirmedAccountMemberships()
+            let (outcome, imported) = try transfer.install(
+                in: store, profiles: profiles, defaults: defaults, restrictingTo: server?.id
+            ) { try profiles.prepareSourceMemberships { try store.legacySourceSelection() } }
+            guard !outcome.isTotalCredentialFailure else { return outcome }
+            var descriptors = PendingSyncedServersStore(defaults: defaults)
             let added = try store.confirmedSyncAccounts().filter { !existing.contains($0.id) }
             var removed = RemovedAccountsStore(defaults: defaults)
             for account in added {
@@ -422,7 +409,7 @@ final class MacCloudSync {
                 descriptors.unignore(account.id)
             }
             try profiles.refreshPersistedHousehold()
-            try session.reconcileCloudHousehold(profiles, changedSettings: Set(incoming.map(\.id)))
+            try session.reconcileCloudHousehold(profiles, changedSettings: Set(imported.map(\.id)))
             if !configured && !incoming.isEmpty {
                 session.finishCloudSetup()
                 if profiles.firstRunProfileSetupComplete { setupCompleted(profileID: session.profileID) }
@@ -504,18 +491,14 @@ final class MacCloudSync {
         guard enabled, let service else { return }
         if restoration.needsRestoration {
             restoration.start(operation: { [weak self] in
-                guard let self, !OfflineMode.shared.isEnabled else { return false }
-                let report = restoration.activityReporter()
-                let fetched = await service.activate(initialSetupOnly: true, onInitialSetupActivity: { await report($0) })
-                guard enabled, !Task.isCancelled else { return false }
-                report(nil)
-                credentials?.reconcile()
-                await credentials?.finishPendingRestoration()
-                return fetched && credentials?.isReadyForManualSetup == true && !Task.isCancelled
+                guard let self, let credentials, let profiles else { return false }
+                return await restoration.restoreHousehold(from: service, credentials: credentials, profiles: profiles)
             }, onRestored: { [weak self] in
                 guard let self else { return }
                 refreshPending()
-                if didRestoreProfiles { session?.finishCloudSetup() }
+                if didRestoreProfiles || profiles?.firstRunProfileSetupComplete == true && session?.needsSetup == true {
+                    session?.finishCloudSetup()
+                }
                 start()
             })
             return

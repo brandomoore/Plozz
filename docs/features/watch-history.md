@@ -58,7 +58,9 @@ titles. Mute playback. Check each service separately before combining them.
   bring back server progress. On first load, expect a placeholder while
   matching. Switching profiles or trackers should clear stale cards.
 - If Trakt reports inconsistent totals or an unreadable entry, Home can use
-  the other verified watches and pauses. **Retry loading tracker history**
+  the other verified watches and pauses. Relaunch within 15 minutes and
+  check that unchanged history needs only a live activity check. A changed
+  pause should update without rereading all watches. **Retry loading tracker history**
   remains available. Until a complete read succeeds, check that you can
   resume but not remove a Trakt pause or mark a title unwatched.
 - **Remove from Continue Watching** isn’t **Mark as Unwatched**. In

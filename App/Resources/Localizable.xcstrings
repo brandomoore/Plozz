@@ -218229,6 +218229,7 @@
       }
     },
     "Approximates enhancement-layer brightness without full FEL reconstruction. Turn off to use HDR10." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -357360,6 +357361,7 @@
       }
     },
     "Connect an iPhone or iPad." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -369448,6 +369450,238 @@
         }
       }
     },
+    "Convert HDR10+ to Dolby Vision" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تحويل HDR10+‎ إلى Dolby Vision"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Преобразуване на HDR10+ в Dolby Vision"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10+ থেকে Dolby Vision-এ রূপান্তর করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Converteix HDR10+ a Dolby Vision"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Převádět HDR10+ na Dolby Vision"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Konverter HDR10+ til Dolby Vision"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10+ in Dolby Vision umwandeln"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Μετατροπή HDR10+ σε Dolby Vision"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Convertir HDR10+ a Dolby Vision"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تبدیل HDR10+‎ به Dolby Vision"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Muunna HDR10+ Dolby Visioniksi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Convertir HDR10+ en Dolby Vision"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "המרת HDR10+‎ ל‑Dolby Vision"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10+ को Dolby Vision में बदलें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pretvori HDR10+ u Dolby Vision"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A HDR10+ átalakítása Dolby Vision formátumba"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Konversi HDR10+ ke Dolby Vision"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Converti HDR10+ in Dolby Vision"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10+をDolby Visionに変換"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10+를 Dolby Vision으로 변환"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tukar HDR10+ kepada Dolby Vision"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Konverter HDR10+ til Dolby Vision"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zet HDR10+ om naar Dolby Vision"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Konwertuj HDR10+ na Dolby Vision"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Converter HDR10+ em Dolby Vision"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Convertește HDR10+ în Dolby Vision"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Преобразование HDR10+ в Dolby Vision"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Konvertovať HDR10+ na Dolby Vision"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pretvori HDR10+ v Dolby Vision"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pretvori HDR10+ u Dolby Vision"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Konvertera HDR10+ till Dolby Vision"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แปลง HDR10+ เป็น Dolby Vision"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10+ Biçimini Dolby Vision’a Dönüştür"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Перетворювати HDR10+ на Dolby Vision"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10+‎ کو Dolby Vision میں تبدیل کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chuyển đổi HDR10+ sang Dolby Vision"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "将 HDR10+ 转换为 Dolby Vision"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "將 HDR10+ 轉換為 Dolby Vision"
+          }
+        }
+      }
+    },
     "Converted files may include fewer audio or subtitle tracks." : {
       "localizations" : {
         "ar" : {
@@ -371072,6 +371306,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "複製資訊"
+          }
+        }
+      }
+    },
+    "Copy a setup once from another device. No iCloud required." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "انسخ الإعدادات من جهاز آخر مرة واحدة. لا حاجة إلى iCloud."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Копирайте еднократно конфигурацията от друго устройство. Не е необходим iCloud."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "অন্য ডিভাইস থেকে একবার সেটআপ কপি করুন। iCloud লাগবে না।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copia la configuració d’un altre dispositiu una sola vegada. No cal iCloud."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednorázově zkopírujte nastavení z jiného zařízení. iCloud není potřeba."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopiér opsætningen fra en anden enhed én gang. iCloud er ikke nødvendigt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopiere die Einrichtung einmalig von einem anderen Gerät. iCloud ist nicht erforderlich."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αντιγράψτε τις ρυθμίσεις από άλλη συσκευή μία φορά. Δεν απαιτείται iCloud."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copia la configuración de otro dispositivo una sola vez. No necesitas iCloud."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تنظیمات راه‌اندازی را یک‌بار از دستگاه دیگری کپی کنید. نیازی به iCloud نیست."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopioi käyttöönottoasetukset kerran toiselta laitteelta. iCloudia ei tarvita."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiez la configuration d’un autre appareil une seule fois. iCloud n’est pas nécessaire."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "העתקה חד־פעמית של הגדרות ממכשיר אחר. אין צורך ב‑iCloud."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "दूसरे डिवाइस से सेटअप एक बार कॉपी करें। iCloud की ज़रूरत नहीं है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednom kopirajte postavke s drugog uređaja. iCloud nije potreban."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Másolja át egyszer a beállításokat egy másik eszközről. Az iCloud nem szükséges."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salin konfigurasi dari perangkat lain satu kali. Tidak perlu iCloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copia la configurazione da un altro dispositivo una sola volta. Non serve iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "別のデバイスから設定を一度だけコピーします。iCloudは不要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다른 기기에서 설정을 한 번 복사합니다. iCloud가 필요하지 않습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salin persediaan daripada peranti lain sekali sahaja. iCloud tidak diperlukan."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopier oppsettet fra en annen enhet én gang. iCloud er ikke nødvendig."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopieer de configuratie eenmalig vanaf een ander apparaat. iCloud is niet nodig."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Skopiuj jednorazowo konfigurację z innego urządzenia. Nie potrzebujesz iCloud."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copie a configuração de outro dispositivo uma única vez. Não é preciso usar o iCloud."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Copiază o singură dată configurația de pe alt dispozitiv. Nu ai nevoie de iCloud."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Скопируйте настройки с другого устройства один раз. iCloud не нужен."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednorazovo skopírujte nastavenia z iného zariadenia. iCloud nie je potrebný."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enkrat kopirajte konfiguracijo iz druge naprave. iCloud ni potreben."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednom kopirajte konfiguraciju sa drugog uređaja. iCloud nije potreban."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kopiera konfigurationen från en annan enhet en gång. iCloud behövs inte."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "คัดลอกการตั้งค่าจากอุปกรณ์อีกเครื่องเพียงครั้งเดียว ไม่ต้องใช้ iCloud"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kurulumu başka bir aygıttan bir kez kopyalayın. iCloud gerekmez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Одноразово скопіюйте налаштування з іншого пристрою. iCloud не потрібен."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کسی دوسری ڈیوائس سے سیٹ اپ ایک بار کاپی کریں۔ iCloud کی ضرورت نہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sao chép thiết lập một lần từ thiết bị khác. Không cần iCloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "从另一台设备一次性拷贝设置，无需 iCloud。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "從另一部裝置拷貝一次設定，無須使用 iCloud。"
           }
         }
       }
@@ -409187,6 +409653,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "無法要求傳送下載通知的權限。"
+          }
+        }
+      }
+    },
+    "Couldn’t rotate player" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تعذّر تدوير المشغّل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Плейърът не можа да се завърти"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্লেয়ার ঘোরানো যায়নি"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No s’ha pogut girar el reproductor"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přehrávač se nepodařilo otočit"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke rotere afspilleren"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Player konnte nicht gedreht werden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν ήταν δυνατή η περιστροφή του αναπαραγωγέα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se ha podido girar el reproductor"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "چرخاندن پخش‌کننده ممکن نبود"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Soitinta ei voitu kääntää"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de faire pivoter le lecteur"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא ניתן היה לסובב את הנגן"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "प्लेयर को घुमाया नहीं जा सका"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zakretanje reproduktora nije uspjelo"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem sikerült elforgatni a lejátszót"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientasi pemutar tidak dapat diubah"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossibile ruotare il riproduttore"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "プレーヤーを回転できませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "플레이어를 회전할 수 없음"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pemain media tidak dapat diputar"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke rotere avspilleren"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mediaspeler kon niet worden gedraaid"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie udało się obrócić odtwarzacza"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível girar o reprodutor"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Playerul nu a putut fi rotit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не удалось повернуть проигрыватель"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prehrávač sa nepodarilo otočiť"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Predvajalnika ni bilo mogoče zasukati"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rotiranje plejera nije uspelo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Det gick inte att rotera mediespelaren"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "หมุนเครื่องเล่นไม่ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oynatıcı döndürülemedi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не вдалося повернути програвач"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پلیئر کو گھمایا نہیں جا سکا"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không thể xoay trình phát"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "无法旋转播放器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "無法旋轉播放器"
           }
         }
       }
@@ -456985,6 +457683,7 @@
       }
     },
     "Device Setup" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -475817,6 +476516,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Dolby Vision FEL（實驗性）"
+          }
+        }
+      }
+    },
+    "Dolby Vision Profile 7" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision Profile 7"
           }
         }
       }
@@ -508471,6 +509402,7 @@
       }
     },
     "Enable iCloud Sync" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -539235,6 +540167,238 @@
         }
       }
     },
+    "FEL Curves" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "منحنيات FEL"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Криви на FEL"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL কার্ভ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Corbes FEL"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Křivky FEL"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL-kurver"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL-Kurven"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Καμπύλες FEL"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Curvas FEL"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "منحنی‌های FEL"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL-käyrät"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Courbes FEL"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "עקומות FEL"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL कर्व"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL krivulje"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL-görbék"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kurva FEL"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Curve FEL"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FELカーブ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL 곡선"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lengkung FEL"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL-kurver"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL-curven"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Krzywe FEL"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Curvas FEL"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Curbe FEL"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Кривые FEL"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Krivky FEL"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Krivulje FEL"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL krive"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL-kurvor"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เส้นโค้ง FEL"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL Eğrileri"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Криві FEL"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL کے منحنی خطوط"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đường cong FEL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL 曲线"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "FEL 曲線"
+          }
+        }
+      }
+    },
     "FTP sends credentials and media without encryption." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -555618,7 +556782,240 @@
         }
       }
     },
+    "Finish signing in to the remaining servers in Settings > Sync & Transfer." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أكمل تسجيل الدخول إلى الخوادم المتبقية في «الإعدادات > المزامنة والنقل»."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Завършете влизането в останалите сървъри от „Настройки > Синхронизиране и прехвърляне“."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "বাকি সার্ভারগুলোতে সাইন ইন করা শেষ করতে ‘সেটিংস > সিঙ্ক ও স্থানান্তর’-এ যান।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Acaba d’iniciar sessió als servidors restants a «Configuració > Sincronització i transferència»."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dokončete přihlášení ke zbývajícím serverům v části Nastavení > Synchronizace a přenos."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Log ind på de resterende servere under Indstillinger > Synkronisering og overførsel."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schließe die Anmeldung bei den übrigen Servern unter Einstellungen > Synchronisierung & Übertragung ab."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ολοκληρώστε τη σύνδεση στους υπόλοιπους διακομιστές από την ενότητα Ρυθμίσεις > Συγχρονισμός και μεταφορά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Completa el inicio de sesión en los demás servidores desde Ajustes > Sincronización y transferencia."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ورود به سرورهای باقی‌مانده را در «تنظیمات > همگام‌سازی و انتقال» تکمیل کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Viimeistele kirjautuminen jäljellä oleville palvelimille kohdassa Asetukset > Synkronointi ja siirto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terminez la connexion aux autres serveurs dans Réglages > Synchronisation et transfert."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש להשלים את ההתחברות לשרתים הנותרים תחת ״הגדרות > סנכרון והעברה״."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "बाकी सर्वरों में साइन इन पूरा करने के लिए “सेटिंग्स > सिंक और ट्रांसफ़र” पर जाएँ।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dovršite prijavu na preostale poslužitelje u odjeljku Postavke > Sinkronizacija i prijenos."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fejezze be a bejelentkezést a többi szerverre itt: Beállítások > Szinkronizálás és átvitel."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Selesaikan proses masuk ke server yang tersisa di Pengaturan > Sinkronisasi & Transfer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Completa l’accesso agli altri server in Impostazioni > Sincronizzazione e trasferimento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「設定 > 同期と転送」で残りのサーバへのサインインを完了してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘설정 > 동기화 및 전송’에서 나머지 서버에 로그인하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lengkapkan log masuk ke pelayan yang selebihnya di Tetapan > Penyegerakan & Pemindahan."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fullfør påloggingen på de øvrige serverne under Innstillinger > Synkronisering og overføring."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voltooi het aanmelden bij de overige servers via Instellingen > Synchronisatie en overdracht."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dokończ logowanie do pozostałych serwerów w sekcji Ustawienia > Synchronizacja i transfer."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para entrar nos servidores restantes, acesse Ajustes > Sincronização e transferência."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Finalizează conectarea la celelalte servere în Setări > Sincronizare și transfer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Завершите вход на оставшиеся серверы в разделе «Настройки > Синхронизация и перенос»."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dokončite prihlásenie k zostávajúcim serverom v časti Nastavenia > Synchronizácia a prenos."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dokončajte prijavo v preostale strežnike v razdelku Nastavitve > Sinhronizacija in prenos."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dovršite prijavu na preostale servere u odeljku Podešavanja > Sinhronizacija i prenos."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slutför inloggningen på de återstående servrarna under Inställningar > Synkronisering och överföring."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ลงชื่อเข้าใช้เซิร์ฟเวอร์ที่เหลือให้เสร็จที่ การตั้งค่า > ซิงก์และถ่ายโอน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kalan sunucularda oturum açmayı Ayarlar > Eşzamanlama ve Aktarım bölümünden tamamlayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Завершіть вхід на решту серверів у розділі «Налаштування > Синхронізація й перенесення»."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "باقی سرورز میں سائن ان مکمل کرنے کے لیے «ترتیبات > ہم وقت سازی اور منتقلی» پر جائیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hoàn tất đăng nhập vào các máy chủ còn lại trong Cài đặt > Đồng bộ & chuyển dữ liệu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请前往“设置 > 同步与传输”登录其余服务器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請前往「設定 > 同步與移轉」登入其餘伺服器。"
+          }
+        }
+      }
+    },
     "Finish signing in to the remaining servers in Settings > iCloud Sync." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -563882,6 +565279,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "若要輸出 HDR，請在 Apple TV 設定中開啟「符合動態範圍」，或使用 HDR 影片格式。"
+          }
+        }
+      }
+    },
+    "For displays that support Dolby Vision but not HDR10+." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "للشاشات التي تدعم Dolby Vision ولا تدعم HDR10+‎."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "За екрани, които поддържат Dolby Vision, но не и HDR10+."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "যেসব ডিসপ্লে Dolby Vision সমর্থন করে কিন্তু HDR10+ সমর্থন করে না, সেগুলোর জন্য।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Per a pantalles compatibles amb Dolby Vision però no amb HDR10+."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pro obrazovky s podporou Dolby Vision, ale bez podpory HDR10+."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Til skærme, der understøtter Dolby Vision, men ikke HDR10+."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Für Displays, die Dolby Vision, aber nicht HDR10+ unterstützen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Για οθόνες που υποστηρίζουν Dolby Vision αλλά όχι HDR10+."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para pantallas compatibles con Dolby Vision, pero no con HDR10+."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "برای نمایشگرهایی که از Dolby Vision پشتیبانی می‌کنند اما از HDR10+‎ پشتیبانی نمی‌کنند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytöille, jotka tukevat Dolby Visionia mutta eivät HDR10+‑muotoa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pour les écrans compatibles avec Dolby Vision, mais pas avec HDR10+."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "למסכים שתומכים ב‑Dolby Vision אבל לא ב‑HDR10+‎."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "उन डिस्प्ले के लिए जो Dolby Vision का समर्थन करते हैं, लेकिन HDR10+ का नहीं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za zaslone koji podržavaju Dolby Vision, ali ne i HDR10+."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Azokhoz a kijelzőkhöz, amelyek támogatják a Dolby Visiont, de a HDR10+ formátumot nem."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Untuk layar yang mendukung Dolby Vision, tetapi tidak mendukung HDR10+."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Per schermi che supportano Dolby Vision ma non HDR10+."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Visionに対応し、HDR10+には対応していないディスプレイ向けです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision은 지원하지만 HDR10+는 지원하지 않는 디스플레이용입니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Untuk paparan yang menyokong Dolby Vision tetapi tidak menyokong HDR10+."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "For skjermer som støtter Dolby Vision, men ikke HDR10+."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voor schermen die Dolby Vision ondersteunen, maar geen HDR10+."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dla ekranów obsługujących Dolby Vision, ale nie HDR10+."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para telas compatíveis com Dolby Vision, mas não com HDR10+."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pentru ecrane compatibile cu Dolby Vision, dar nu și cu HDR10+."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Для экранов, которые поддерживают Dolby Vision, но не HDR10+."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pre obrazovky s podporou Dolby Vision, ale bez podpory HDR10+."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za zaslone, ki podpirajo Dolby Vision, ne pa HDR10+."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za ekrane koji podržavaju Dolby Vision, ali ne i HDR10+."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "För skärmar som stöder Dolby Vision men inte HDR10+."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "สำหรับจอภาพที่รองรับ Dolby Vision แต่ไม่รองรับ HDR10+"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dolby Vision’ı destekleyen ancak HDR10+ desteği olmayan ekranlar için."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Для дисплеїв, що підтримують Dolby Vision, але не HDR10+."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ان ڈسپلے کے لیے جن میں Dolby Vision کی سپورٹ ہے، مگر HDR10+‎ کی نہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dành cho màn hình hỗ trợ Dolby Vision nhưng không hỗ trợ HDR10+."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "适用于支持 Dolby Vision 但不支持 HDR10+ 的显示器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "適用於支援 Dolby Vision 但不支援 HDR10+ 的顯示器。"
           }
         }
       }
@@ -589598,6 +591227,238 @@
         }
       }
     },
+    "HDR10" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "HDR10"
+          }
+        }
+      }
+    },
     "HDR10 test scene · Subtitle brightness: %@" : {
       "localizations" : {
         "ar" : {
@@ -600292,6 +602153,7 @@
       }
     },
     "Hide title" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621456,6 +623318,7 @@
       }
     },
     "Import Setup" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -645486,6 +647349,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "保留過去節目表的天數"
+          }
+        }
+      }
+    },
+    "Keep profiles and settings in sync across your devices." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "حافظ على مزامنة الملفات الشخصية والإعدادات بين أجهزتك."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронизирайте профилите и настройките между устройствата си."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আপনার সব ডিভাইসে প্রোফাইল ও সেটিংস সিঙ্ক রাখুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mantén els perfils i la configuració sincronitzats entre els teus dispositius."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizujte profily a nastavení mezi svými zařízeními."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hold profiler og indstillinger synkroniserede på tværs af dine enheder."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Halte Profile und Einstellungen auf deinen Geräten synchron."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Διατηρήστε τα προφίλ και τις ρυθμίσεις συγχρονισμένα στις συσκευές σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mantén tus perfiles y ajustes sincronizados entre tus dispositivos."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایه‌ها و تنظیمات را بین دستگاه‌هایتان همگام نگه دارید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pidä profiilit ja asetukset synkronoituina laitteidesi välillä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronisez vos profils et réglages sur tous vos appareils."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סנכרון הפרופילים וההגדרות בין המכשירים שלך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अपने सभी डिवाइस पर प्रोफ़ाइल और सेटिंग्स सिंक रखें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinkronizirajte profile i postavke na svim svojim uređajima."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tartsa szinkronban a profilokat és a beállításokat az eszközei között."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinkronkan profil dan pengaturan di seluruh perangkat Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mantieni profili e impostazioni sincronizzati sui tuoi dispositivi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "デバイス間でプロファイルと設定を同期します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "모든 기기에서 프로필과 설정을 동기화합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Segerakkan profil dan tetapan pada semua peranti anda."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hold profiler og innstillinger synkronisert på tvers av enhetene dine."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Houd profielen en instellingen op je apparaten gesynchroniseerd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizuj profile i ustawienia na wszystkich swoich urządzeniach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mantenha perfis e ajustes sincronizados entre seus dispositivos."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Menține profilurile și setările sincronizate între dispozitivele tale."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронизируйте профили и настройки на всех своих устройствах."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizujte profily a nastavenia medzi svojimi zariadeniami."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinhronizirajte profile in nastavitve v vseh svojih napravah."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinhronizujte profile i podešavanja na svim svojim uređajima."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Håll profiler och inställningar synkroniserade mellan dina enheter."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ซิงก์โปรไฟล์และการตั้งค่าบนอุปกรณ์ทุกเครื่องของคุณ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Profilleri ve ayarları aygıtlarınız arasında eşzamanlayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронізуйте профілі й налаштування на всіх своїх пристроях."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اپنی تمام ڈیوائسز پر پروفائلز اور ترتیبات ہم آہنگ رکھیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đồng bộ hồ sơ và cài đặt trên các thiết bị của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在你的设备之间同步个人资料和设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "讓個人檔案和設定在你的裝置間保持同步。"
           }
         }
       }
@@ -702119,6 +704214,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "將視窗鎖定為影片長寬比"
+          }
+        }
+      }
+    },
+    "Lock orientation" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "قفل اتجاه الشاشة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Заключване на ориентацията"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ওরিয়েন্টেশন লক করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bloqueja l’orientació"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zamknout orientaci"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lås skærmretning"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ausrichtung sperren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Κλείδωμα προσανατολισμού"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bloquear orientación"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "قفل کردن جهت صفحه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lukitse suunta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verrouiller l’orientation"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "נעילת כיוון התצוגה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्क्रीन की दिशा लॉक करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zaključaj orijentaciju"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tájolás zárolása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunci Orientasi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Blocca orientamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画面の向きをロック"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화면 방향 잠그기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunci Orientasi"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lås skjermretning"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vergrendel schermstand"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zablokuj orientację"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bloquear orientação"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Blochează orientarea"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Заблокировать ориентацию"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zamknúť orientáciu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zakleni usmerjenost"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zaključaj orijentaciju"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lås skärmorienteringen"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ล็อกการหมุนหน้าจอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ekran Yönünü Kilitle"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Заблокувати орієнтацію"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اسکرین کی سمت لاک کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Khóa hướng màn hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "锁定屏幕方向"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "鎖定螢幕方向"
           }
         }
       }
@@ -829590,7 +831917,240 @@
         }
       }
     },
+    "On your other device, open Settings > Sync & Transfer > Send Setup." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "على جهازك الآخر، افتح «الإعدادات > المزامنة والنقل > إرسال الإعدادات»."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На другото си устройство отворете „Настройки > Синхронизиране и прехвърляне > Изпращане на конфигурацията“."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আপনার অন্য ডিভাইসে ‘সেটিংস > সিঙ্ক ও স্থানান্তর > সেটআপ পাঠান’ খুলুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A l’altre dispositiu, obre «Configuració > Sincronització i transferència > Envia la configuració»."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na druhém zařízení otevřete Nastavení > Synchronizace a přenos > Odeslat nastavení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Åbn Indstillinger > Synkronisering og overførsel > Send opsætning på din anden enhed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffne auf deinem anderen Gerät Einstellungen > Synchronisierung & Übertragung > Einrichtung senden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Στην άλλη συσκευή σας, ανοίξτε την ενότητα Ρυθμίσεις > Συγχρονισμός και μεταφορά > Αποστολή ρυθμίσεων."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En tu otro dispositivo, abre Ajustes > Sincronización y transferencia > Enviar configuración."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در دستگاه دیگرتان، «تنظیمات > همگام‌سازی و انتقال > ارسال تنظیمات راه‌اندازی» را باز کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avaa toisella laitteellasi Asetukset > Synkronointi ja siirto > Lähetä käyttöönottoasetukset."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sur votre autre appareil, ouvrez Réglages > Synchronisation et transfert > Envoyer la configuration."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "במכשיר השני, יש לפתוח את ״הגדרות > סנכרון והעברה > שליחת הגדרות המכשיר״."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अपने दूसरे डिवाइस पर “सेटिंग्स > सिंक और ट्रांसफ़र > सेटअप भेजें” खोलें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na drugom uređaju otvorite Postavke > Sinkronizacija i prijenos > Pošalji postavke uređaja."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A másik eszközén nyissa meg a következőt: Beállítások > Szinkronizálás és átvitel > Beállítások küldése."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Di perangkat Anda yang lain, buka Pengaturan > Sinkronisasi & Transfer > Kirim Konfigurasi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sull’altro dispositivo, apri Impostazioni > Sincronizzazione e trasferimento > Invia configurazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "もう一方のデバイスで「設定 > 同期と転送 > 設定を送信」を開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다른 기기에서 ‘설정 > 동기화 및 전송 > 설정 보내기’를 여세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pada peranti anda yang satu lagi, buka Tetapan > Penyegerakan & Pemindahan > Hantar Persediaan."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Åpne Innstillinger > Synkronisering og overføring > Send oppsett på den andre enheten din."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Open op je andere apparaat Instellingen > Synchronisatie en overdracht > Configuratie versturen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na drugim urządzeniu otwórz Ustawienia > Synchronizacja i transfer > Wyślij konfigurację."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No outro dispositivo, abra Ajustes > Sincronização e transferência > Enviar configuração."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pe celălalt dispozitiv, deschide Setări > Sincronizare și transfer > Trimite configurația."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На другом устройстве откройте «Настройки > Синхронизация и перенос > Отправить настройки»."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na druhom zariadení otvorte Nastavenia > Synchronizácia a prenos > Odoslať nastavenia."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na drugi napravi odprite Nastavitve > Sinhronizacija in prenos > Pošlji konfiguracijo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na drugom uređaju otvorite Podešavanja > Sinhronizacija i prenos > Pošalji konfiguraciju."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öppna Inställningar > Synkronisering och överföring > Skicka konfiguration på din andra enhet."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "บนอุปกรณ์อีกเครื่อง ให้เปิด การตั้งค่า > ซิงก์และถ่ายโอน > ส่งการตั้งค่า"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diğer aygıtınızda Ayarlar > Eşzamanlama ve Aktarım > Kurulumu Gönder bölümünü açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На іншому пристрої відкрийте «Налаштування > Синхронізація й перенесення > Надіслати налаштування»."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اپنی دوسری ڈیوائس پر «ترتیبات > ہم وقت سازی اور منتقلی > سیٹ اپ بھیجیں» کھولیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trên thiết bị kia, hãy mở Cài đặt > Đồng bộ & chuyển dữ liệu > Gửi thiết lập."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在你的另一台设备上，打开“设置 > 同步与传输 > 发送设置”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在你的另一部裝置上，打開「設定 > 同步與移轉 > 傳送設定」。"
+          }
+        }
+      }
+    },
     "On your other device, open Settings > iCloud Sync > Set Up Another Device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -830515,6 +833075,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "有一個可用版本"
+          }
+        }
+      }
+    },
+    "One-Time Transfer" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نقل لمرة واحدة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Еднократно прехвърляне"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "একবারের স্থানান্তর"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transferència única"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednorázový přenos"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Engangsoverførsel"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einmalige Übertragung"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εφάπαξ μεταφορά"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transferencia única"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "انتقال یک‌باره"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kertasiirto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transfert ponctuel"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "העברה חד־פעמית"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "एक बार का ट्रांसफ़र"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednokratni prijenos"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Egyszeri átvitel"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transfer Sekali Saja"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trasferimento una tantum"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "一回限りの転送"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "일회성 전송"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pemindahan Sekali Sahaja"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Engangsoverføring"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eenmalige overdracht"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transfer jednorazowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transferência única"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Transfer unic"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Разовый перенос"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednorazový prenos"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enkratni prenos"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jednokratni prenos"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Engångsöverföring"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ถ่ายโอนครั้งเดียว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tek Seferlik Aktarım"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Одноразове перенесення"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ایک بار کی منتقلی"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chuyển một lần"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "一次性传输"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "單次移轉"
           }
         }
       }
@@ -841792,6 +844584,7 @@
     },
     "Open Plozz on your Apple TV or another signed-in device and it’ll offer to add “%@” here automatically." : {
       "comment" : "Body text on the iOS Set Up This Device screen while waiting for another signed-in device to transfer one specific server. %@ is the server name this device asked to add.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -842024,6 +844817,7 @@
       }
     },
     "Open Plozz on your Apple TV or another signed-in device and it’ll offer to set this one up automatically." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -854335,6 +857129,238 @@
         }
       }
     },
+    "Orientation locked" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اتجاه الشاشة مقفل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ориентацията е заключена"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ওরিয়েন্টেশন লক করা আছে"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientació bloquejada"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientace je zamčená"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Skærmretning låst"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ausrichtung gesperrt"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ο προσανατολισμός κλειδώθηκε"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientación bloqueada"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "جهت صفحه قفل است"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suunta lukittu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientation verrouillée"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "כיוון התצוגה נעול"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्क्रीन की दिशा लॉक है"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orijentacija je zaključana"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tájolás zárolva"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientasi dikunci"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientamento bloccato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画面の向きをロックしました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화면 방향이 잠김"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientasi dikunci"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Skjermretning låst"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schermstand vergrendeld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientacja zablokowana"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientação bloqueada"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientare blocată"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ориентация заблокирована"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orientácia je zamknutá"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usmerjenost je zaklenjena"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orijentacija je zaključana"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Skärmorienteringen är låst"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ล็อกการหมุนหน้าจอแล้ว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ekran yönü kilitli"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Орієнтацію заблоковано"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اسکرین کی سمت لاک ہے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đã khóa hướng màn hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "屏幕方向已锁定"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "螢幕方向已鎖定"
+          }
+        }
+      }
+    },
     "Original" : {
       "comment" : "Audio-language option meaning keep the title’s original spoken language.",
       "localizations" : {
@@ -862242,6 +865268,7 @@
       }
     },
     "P7 FEL → P8.1 conversion" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -976930,6 +979957,238 @@
         }
       }
     },
+    "Receive Setup" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استلام الإعدادات"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Получаване на конфигурацията"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটআপ গ্রহণ করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rep la configuració"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přijmout nastavení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Modtag opsætning"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einrichtung empfangen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Λήψη ρυθμίσεων"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Recibir configuración"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "دریافت تنظیمات راه‌اندازی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vastaanota käyttöönottoasetukset"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Recevoir la configuration"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "קבלת הגדרות המכשיר"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटअप प्राप्त करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primi postavke uređaja"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beállítások fogadása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terima Konfigurasi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ricevi configurazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "設定を受信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "설정 받기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Terima Persediaan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Motta oppsett"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuratie ontvangen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odbierz konfigurację"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Receber configuração"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primește configurația"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Получить настройки"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prijať nastavenia"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prejmi konfiguracijo"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Primi konfiguraciju"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ta emot konfiguration"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "รับการตั้งค่า"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kurulumu Al"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отримати налаштування"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹ اپ وصول کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nhận thiết lập"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "接收设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "接收設定"
+          }
+        }
+      }
+    },
     "Recent" : {
       "localizations" : {
         "ar" : {
@@ -1011169,6 +1014428,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "只從此 Apple TV 移除"
+          }
+        }
+      }
+    },
+    "Remove from Upcoming" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إزالة من «قادم»"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Премахване от „Предстоящи“"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘আসন্ন’ থেকে সরান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Treu de «Properament»"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odebrat z oddílu Nadcházející"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fjern fra Kommende"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aus „Demnächst“ entfernen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αφαίρεση από τα «Προσεχώς»"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quitar de «Próximamente»"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "حذف از «برنامه‌های آینده»"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poista Tulossa-osiosta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Retirer de « À venir »"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הסרה מ״בקרוב״"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘आगामी’ से हटाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ukloni iz odjeljka „Uskoro”"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eltávolítás a „Hamarosan” listáról"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hapus dari Mendatang"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rimuovi da “In arrivo”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「今後の番組」から削除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘예정’에서 제거"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keluarkan daripada “Akan datang”"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fjern fra «Kommende»"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verwijder uit ‘Binnenkort’"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usuń z sekcji „Nadchodzące”"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Remover de “Em breve”"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elimină din „În curând”"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Удалить из раздела «Далее»"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odstrániť zo sekcie Nadchádzajúce"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odstrani iz razdelka »Prihajajoče«"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ukloni iz odeljka „Uskoro“"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ta bort från Kommande"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เอาออกจาก “เร็ว ๆ นี้”"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Yakında” Bölümünden Kaldır"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Вилучити з розділу «Незабаром»"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "’آنے والا‘ سے ہٹائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Xóa khỏi “Sắp tới”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "从“即将播出”中移除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "從「即將播出」移除"
           }
         }
       }
@@ -1073398,6 +1076889,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "每天輪替"
+          }
+        }
+      }
+    },
+    "Rotate player" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تدوير المشغّل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Завъртане на плейъра"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্লেয়ার ঘোরান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gira el reproductor"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otočit přehrávač"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Roter afspiller"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Player drehen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Περιστροφή αναπαραγωγέα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Girar reproductor"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "چرخاندن پخش‌کننده"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Käännä soitinta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Faire pivoter le lecteur"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סיבוב הנגן"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "प्लेयर घुमाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zakreni reproduktor"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lejátszó elforgatása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ubah Orientasi Pemutar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ruota il riproduttore"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "プレーヤーを回転"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "플레이어 회전"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putar Pemain Media"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Roter avspilleren"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Draai mediaspeler"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Obróć odtwarzacz"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Girar reprodutor"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rotește playerul"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Повернуть проигрыватель"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otočiť prehrávač"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zasukaj predvajalnik"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rotiraj plejer"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rotera mediespelaren"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "หมุนเครื่องเล่น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oynatıcıyı Döndür"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Повернути програвач"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پلیئر گھمائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Xoay trình phát"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "旋转播放器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "旋轉播放器"
           }
         }
       }
@@ -1154476,6 +1158199,7 @@
       }
     },
     "Set Up Another Device" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1154940,6 +1158664,7 @@
       }
     },
     "Set Up From Another Device" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1158432,6 +1162157,7 @@
       }
     },
     "Set up another device" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1158664,6 +1162390,7 @@
       }
     },
     "Set up from another device" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1162386,6 +1166113,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "設定連結"
+          }
+        }
+      }
+    },
+    "Setup Options" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خيارات الإعداد"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Опции за настройка"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটআপের বিকল্প"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcions de configuració"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnosti nastavení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opsætningsvalg"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Einrichtungsoptionen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Επιλογές διαμόρφωσης"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opciones de configuración"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "گزینه‌های راه‌اندازی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Käyttöönottovalinnat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Options de configuration"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "אפשרויות הגדרה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटअप विकल्प"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcije podešavanja"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beállítási lehetőségek"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pilihan Konfigurasi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opzioni di configurazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "セットアップオプション"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "설정 옵션"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pilihan Persediaan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oppsettsvalg"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Configuratieopties"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcje konfiguracji"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opções de configuração"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opțiuni de configurare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Варианты настройки"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnosti nastavenia"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnosti nastavitve"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcije podešavanja"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Konfigurationsalternativ"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตัวเลือกการตั้งค่า"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kurulum Seçenekleri"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Варіанти налаштування"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹ اپ کے اختیارات"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tùy chọn thiết lập"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "设置选项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "設定選項"
           }
         }
       }
@@ -1273694,6 +1277653,238 @@
         }
       }
     },
+    "Sync & Transfer" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "المزامنة والنقل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронизиране и прехвърляне"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সিঙ্ক ও স্থানান্তর"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronització i transferència"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizace a přenos"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkronisering og overførsel"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronisierung & Übertragung"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Συγχρονισμός και μεταφορά"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronización y transferencia"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "همگام‌سازی و انتقال"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkronointi ja siirto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronisation et transfert"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סנכרון והעברה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सिंक और ट्रांसफ़र"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinkronizacija i prijenos"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Szinkronizálás és átvitel"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinkronisasi & Transfer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronizzazione e trasferimento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "同期と転送"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "동기화 및 전송"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penyegerakan & Pemindahan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkronisering og overføring"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronisatie en overdracht"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizacja i transfer"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronização e transferência"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronizare și transfer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронизация и перенос"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synchronizácia a prenos"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinhronizacija in prenos"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sinhronizacija i prenos"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Synkronisering och överföring"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ซิงก์และถ่ายโอน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eşzamanlama ve Aktarım"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Синхронізація й перенесення"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ہم وقت سازی اور منتقلی"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đồng bộ & chuyển dữ liệu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "同步与传输"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "同步與移轉"
+          }
+        }
+      }
+    },
     "Sync Auto-Generated Plozz Channels" : {
       "localizations" : {
         "ar" : {
@@ -1274625,6 +1278816,7 @@
       }
     },
     "Sync With iCloud" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1446254,6 +1450446,238 @@
         }
       }
     },
+    "Unlock orientation" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إلغاء قفل اتجاه الشاشة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отключване на ориентацията"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ওরিয়েন্টেশন আনলক করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desbloqueja l’orientació"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odemknout orientaci"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lås skærmretning op"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ausrichtung entsperren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ξεκλείδωμα προσανατολισμού"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desbloquear orientación"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "باز کردن قفل جهت صفحه"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avaa suunnan lukitus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Déverrouiller l’orientation"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ביטול נעילת כיוון התצוגה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्क्रीन की दिशा अनलॉक करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otključaj orijentaciju"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tájolás zárolásának feloldása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buka Kunci Orientasi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sblocca orientamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画面の向きのロックを解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화면 방향 잠금 해제"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buka Kunci Orientasi"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lås opp skjermretning"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ontgrendel schermstand"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odblokuj orientację"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desbloquear orientação"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deblochează orientarea"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Разблокировать ориентацию"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odomknúť orientáciu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odkleni usmerjenost"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otključaj orijentaciju"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lås upp skärmorienteringen"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ปลดล็อกการหมุนหน้าจอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ekran Yönü Kilidini Aç"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Розблокувати орієнтацію"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اسکرین کی سمت کا لاک کھولیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mở khóa hướng màn hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "解锁屏幕方向"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "解鎖螢幕方向"
+          }
+        }
+      }
+    },
     "Unlock profile" : {
       "localizations" : {
         "ar" : {
@@ -1515630,6 +1520054,7 @@
       }
     },
     "Weekly counts include your platform, source types, playback formats and features used, up to 20 uses each. No titles, searches, addresses or account identifiers." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1516090,6 +1520515,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "字重"
+          }
+        }
+      }
+    },
+    "Welcome back" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أهلًا بعودتك"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Здравейте отново"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আবারও স্বাগতম"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Et donem la benvinguda de nou"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vítejte zpět"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Velkommen tilbage"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Willkommen zurück"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Καλώς ήρθατε ξανά"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Te damos la bienvenida de nuevo"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خوش برگشتید"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tervetuloa takaisin"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bon retour"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "טוב שחזרת"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "फिर से स्वागत है"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dobro došli natrag"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Üdvözöljük újra!"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Selamat datang kembali"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ti diamo il bentornato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "おかえりなさい"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다시 오신 것을 환영합니다"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Selamat kembali"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Velkommen tilbake"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Welkom terug"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Witaj ponownie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Que bom ter você de volta"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bine ai revenit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "С возвращением"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vitajte späť"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dobrodošli nazaj"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dobro došli ponovo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Välkommen tillbaka"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ยินดีต้อนรับกลับมา"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yeniden hoş geldiniz"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "З поверненням"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "دوبارہ خوش آمدید"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chào mừng bạn trở lại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "欢迎回来"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "歡迎回來"
           }
         }
       }
@@ -1528886,6 +1533543,7 @@
       }
     },
     "You can also scan this from the other device’s iCloud Sync settings." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1529582,6 +1534240,7 @@
       }
     },
     "You can change this in Settings." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1604531,6 +1609190,238 @@
         }
       }
     },
+    "iCloud sync synchronize backup settings devices household Plozz Channels Live TV guide schedules send receive setup transfer" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud مزامنة النسخ الاحتياطي الإعدادات الأجهزة المنزل الأسرة قنوات Plozz البث التلفزيوني المباشر دليل البرامج جداول البث Plozz Channels إرسال استلام إعداد نقل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud синхронизация синхронизиране резервно копие настройки устройства домакинство канали на Plozz телевизия на живо ТВ програма програмни графици Plozz Channels изпращане получаване конфигурация настройване прехвърляне"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud সিঙ্ক সমন্বয় ব্যাকআপ সেটিংস ডিভাইস পরিবার Plozz চ্যানেল লাইভ টিভি গাইড সময়সূচি Plozz Channels পাঠান গ্রহণ করুন সেটআপ স্থানান্তর ট্রান্সফার"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sincronització sincronitzar còpia de seguretat configuració dispositius llar canals de Plozz TV en directe guia de programació graelles horaris Plozz Channels envia enviar rep rebre configuració transferència transferir"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synchronizace synchronizovat záloha nastavení zařízení domácnost kanály Plozz živé vysílání TV program programové přehledy rozvrhy Plozz Channels odeslat přijmout nastavit nastavení přenos převést"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synkronisering synkroniser sikkerhedskopi indstillinger enheder husstand Plozz-kanaler Live-tv programoversigt programguide programplaner Plozz Channels send modtag opsætning overfør overførsel"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud Synchronisierung synchronisieren Sicherung sichern Einstellungen Geräte Haushalt Plozz Channels Kanäle Live TV Live-Fernsehen Programmführer Sendepläne senden empfangen Einrichtung übertragen Übertragung"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud συγχρονισμός συγχρονίζω αντίγραφο ασφαλείας ρυθμίσεις συσκευές νοικοκυριό Plozz Channels κανάλια ζωντανή τηλεόραση τηλεοπτικός οδηγός προγράμματα προβολών αποστολή λήψη ρυθμίσεις διαμόρφωση μεταφορά"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sincronización sincronizar copia de seguridad ajustes dispositivos hogar Plozz Channels canales TV en directo guía de programación horarios enviar recibir configurar configuración transferir transferencia"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud همگام‌سازی همگام‌کردن پشتیبان‌گیری تنظیمات دستگاه‌ها خانواده خانوار Plozz Channels کانال‌ها تلویزیون زنده راهنمای برنامه‌ها جدول‌های پخش ارسال دریافت راه‌اندازی انتقال"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synkronointi synkronoi varmuuskopio asetukset laitteet kotitalous perhe Plozz Channels kanavat suora TV ohjelmaopas ohjelma-aikataulut lähetä vastaanota käyttöönotto käyttöönottoasetukset siirto siirrä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synchronisation synchroniser sauvegarde réglages appareils foyer ménage Plozz Channels chaînes TV en direct guide des programmes grilles de programmes envoyer recevoir configuration configurer transfert transférer"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud סנכרון לסנכרן גיבוי הגדרות מכשירים משק בית Plozz Channels טלוויזיה בשידור חי מדריך לוח שידורים לוחות שידורים שליחה קבלה התקנה הגדרות מכשיר העברה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud सिंक सिंक्रनाइज़ेशन बैकअप सेटिंग्स डिवाइस घर परिवार Plozz Channels लाइव टीवी कार्यक्रम गाइड समय-सारिणी भेजें पाएँ प्राप्त करें सेटअप ट्रांसफ़र स्थानांतरण"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sinkronizacija sinkroniziranje sigurnosna kopija postavke uređaji kućanstvo Plozz Channels TV uživo TV vodič rasporedi pošalji slanje primi primitak postavke konfiguracija prijenos prenesi"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud szinkronizálás szinkron biztonsági mentés beállítások eszközök háztartás Plozz Channels Élő TV műsorújság műsorrendek küldés fogadás beállítás konfiguráció átvitel másolás"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sinkron sinkronisasi cadangan pengaturan perangkat rumah tangga Plozz Channels TV Langsung panduan acara jadwal kirim terima konfigurasi atur pengaturan transfer pindahkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sincronizza sincronizzazione backup impostazioni dispositivi famiglia nucleo familiare Plozz Channels TV in diretta guida TV palinsesti invia inviare ricevi ricevere configurazione trasferimento trasferire"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud 同期 同期する バックアップ 設定 デバイス 世帯 家族 Plozz Channels ライブTV 番組表 放送スケジュール 送信 受信 設定 セットアップ 転送 移行 コピー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud 동기화 동기화하기 백업 설정 기기 가정 Plozz Channels 라이브 TV 편성표 방송 일정 보내기 받기 수신 설정 전송 이전 복사"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud penyegerakan segerak segerakkan sandaran tetapan peranti isi rumah Plozz Channels TV Langsung panduan rancangan jadual siaran hantar terima persediaan sedia tetapan pindah pemindahan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synkronisering synkroniser sikkerhetskopi innstillinger enheter husholdning Plozz Channels direktesendt TV TV-guide sendeplaner send sending motta mottak oppsett overfør overføring"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synchroniseren synchronisatie back-up instellingen apparaten huishouden Plozz Channels live-tv tv-gids uitzendschema's versturen verzenden ontvangen configuratie instellen overdracht overzetten kopiëren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synchronizacja synchronizuj kopia zapasowa ustawienia urządzenia gospodarstwo domowe Plozz Channels telewizja na żywo program TV ramówki harmonogramy wyślij wysyłanie odbierz odbieranie konfiguracja przenoszenie transfer"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sincronização sincronizar backup cópia de segurança configurações dispositivos família Plozz Channels canais TV ao vivo guia grades de programação enviar receber configurar configuração transferência transferir ajustes"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sincronizare sincronizează copie de rezervă setări dispozitive familie gospodărie Plozz Channels canale TV în direct ghid grile de programe trimite trimitere primește primire configurație configurare transfer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud синхронизация синхронизировать резервное копирование настройки устройства семья домашнее хозяйство Plozz Channels каналы прямой эфир телегид расписания отправить отправка получить получение настройка настройки перенос передача"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synchronizácia synchronizovať záloha nastavenia zariadenia domácnosť rodina Plozz Channels kanály živé vysielanie TV programový sprievodca harmonogramy vysielania odoslať odoslanie prijať prijatie nastavenia nastavenie preniesť prenos"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sinhronizacija sinhroniziraj varnostna kopija nastavitve naprave gospodinjstvo družina Plozz Channels kanali TV v živo programski vodnik sporedi pošlji pošiljanje prejmi prejem konfiguracija nastavitev prenos prenesi"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud sinhronizacija sinhronizuj rezervna kopija podešavanja uređaji domaćinstvo Plozz Channels kanali TV uživo programski vodič rasporedi emitovanja pošalji slanje primi prijem konfiguracija podešavanje prenos prenesi"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud synkronisering synkronisera säkerhetskopiering inställningar enheter hushåll familj Plozz Channels Plozz-kanaler Live-tv tv-tablå programscheman skicka ta emot konfiguration konfigurera överför överföring"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud ซิงก์ ซิงค์ สำรองข้อมูล การตั้งค่า อุปกรณ์ ครัวเรือน Plozz Channels ช่อง Plozz ทีวีสด ผังรายการ ตารางออกอากาศ ส่ง รับ ตั้งค่า การตั้งค่า ถ่ายโอน ย้าย คัดลอก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud eşzamanlama eşitleme yedekleme ayarlar cihazlar aygıtlar hane Plozz Channels Plozz kanalları Canlı TV yayın akışı yayın programları gönder gönderme al alma kurulum ayarla aktar aktarım kopyala"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud синхронізація синхронізувати резервна копія налаштування пристрої сім’я Plozz Channels канали Plozz ТБ наживо телепрограма розклади надіслати надсилання отримати отримання налаштування перенести перенесення передавання"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud ہم وقت سازی سنک بیک اپ ترتیبات ڈیوائسز گھرانہ Plozz Channels Plozz چینلز لائیو ٹی وی پروگرام گائیڈ شیڈول نظام الاوقات بھیجیں بھیجنا وصول وصولی سیٹ اپ ترتیب منتقلی منتقل ٹرانسفر"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud đồng bộ đồng bộ hóa sao lưu cài đặt thiết bị gia đình Plozz Channels kênh Plozz TV trực tiếp lịch phát sóng lịch phát gửi nhận thiết lập cài đặt chuyển chuyển giao sao chép"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud 同步 备份 设置 设备 家庭 Plozz 频道 直播电视 节目表 排期 Plozz Channels 发送 接收 设置 传输 转移 迁移 拷贝"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud 同步 備份 設定 裝置 家庭 Plozz 頻道 直播電視 節目表 排程 Plozz Channels 傳送 接收 設定 移轉 傳輸 移轉設定 拷貝"
+          }
+        }
+      }
+    },
     "iOS cannot enforce a speed limit on background transfers. Choose whether capped downloads pause or continue uncapped while Plozz is in the background." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1637891,6 +1642782,470 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "你的媒體庫中"
+          }
+        }
+      }
+    },
+    "picture HDR10 plus dynamic range conversion" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "الصورة HDR10+ HDR10 plus HDR10 بلس تحويل النطاق الديناميكي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "картина HDR10+ HDR10 plus HDR10 плюс преобразуване динамичен диапазон"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ছবি HDR10+ HDR10 plus HDR10 প্লাস ডায়নামিক রেঞ্জ রূপান্তর"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imatge HDR10+ HDR10 plus conversió rang dinàmic"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz HDR10+ HDR10 plus dynamický rozsah převod"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "billede HDR10+ HDR10 plus dynamisk område konvertering"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bild HDR10+ HDR10 plus Dynamikumfang Konvertierung Umwandlung"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "εικόνα HDR10+ HDR10 plus δυναμικό εύρος μετατροπή"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imagen HDR10+ HDR10 plus rango dinámico conversión"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تصویر HDR10+ HDR10 plus تبدیل گسترهٔ پویایی دامنه دینامیکی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kuva HDR10+ HDR10 plus dynaaminen alue muunnos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "image HDR10+ HDR10 plus plage dynamique conversion"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "תמונה HDR10+ HDR10 plus טווח דינמי המרה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "चित्र HDR10+ HDR10 plus HDR10 प्लस डायनैमिक रेंज रूपांतरण"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika HDR10+ HDR10 plus dinamički raspon pretvorba"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kép HDR10+ HDR10 plus dinamikatartomány konverzió átalakítás"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gambar HDR10+ HDR10 plus rentang dinamis konversi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "immagine HDR10+ HDR10 plus gamma dinamica conversione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画質 映像 HDR10+ HDR10 plus HDR10プラス ダイナミックレンジ 変換"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화질 영상 HDR10+ HDR10 plus HDR10 플러스 다이내믹 레인지 동적 범위 변환"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gambar imej HDR10+ HDR10 plus julat dinamik penukaran"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bilde HDR10+ HDR10 plus dynamisk område konvertering"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "beeld HDR10+ HDR10 plus dynamisch bereik omzetting conversie"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz HDR10+ HDR10 plus zakres dynamiczny konwersja"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imagem HDR10+ HDR10 plus alcance dinâmico faixa dinâmica conversão"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imagine HDR10+ HDR10 plus gamă dinamică interval dinamic conversie"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "изображение HDR10+ HDR10 plus HDR10 плюс динамический диапазон преобразование конвертация"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz HDR10+ HDR10 plus dynamický rozsah konverzia prevod"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika HDR10+ HDR10 plus dinamični razpon pretvorba"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika HDR10+ HDR10 plus dinamički opseg konverzija pretvaranje"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bild HDR10+ HDR10 plus dynamiskt omfång konvertering"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาพ HDR10+ HDR10 plus HDR10 พลัส ช่วงไดนามิก แปลง การแปลง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "görüntü HDR10+ HDR10 plus dinamik aralık dönüşüm dönüştürme"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "зображення HDR10+ HDR10 plus HDR10 плюс динамічний діапазон перетворення конвертація"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تصویر HDR10+ HDR10 plus HDR10 پلس ڈائنامک رینج تبدیلی"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hình ảnh HDR10+ HDR10 plus dải động dải tương phản chuyển đổi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画面 图像 HDR10+ HDR10 plus 动态范围 转换"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "畫面 影像 HDR10+ HDR10 plus 動態範圍 轉換"
+          }
+        }
+      }
+    },
+    "picture P7 FEL curves MEL Standard HDR10 UHD Blu-ray" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "الصورة P7 FEL منحنيات MEL قياسي HDR10 UHD Blu-ray"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "картина P7 FEL криви MEL стандартно HDR10 UHD Blu-ray"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ছবি P7 FEL কার্ভ MEL মানক HDR10 UHD Blu-ray"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imatge P7 FEL corbes MEL estàndard HDR10 UHD Blu-ray"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz P7 FEL křivky MEL standardní HDR10 UHD Blu-ray"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "billede P7 FEL kurver MEL standard HDR10 UHD Blu-ray"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bild P7 FEL Kurven MEL Standard HDR10 UHD Blu-ray"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "εικόνα P7 FEL καμπύλες MEL τυπικό HDR10 UHD Blu-ray"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imagen P7 FEL curvas MEL estándar HDR10 UHD Blu-ray"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تصویر P7 FEL منحنی MEL استاندارد HDR10 UHD Blu-ray"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kuva P7 FEL käyrät MEL vakio HDR10 UHD Blu-ray"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "image P7 FEL courbes MEL standard HDR10 UHD Blu-ray"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "תמונה P7 FEL עקומות MEL רגיל HDR10 UHD Blu-ray"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "चित्र P7 FEL कर्व MEL मानक HDR10 UHD Blu-ray"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika P7 FEL krivulje MEL standardno HDR10 UHD Blu-ray"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kép P7 FEL görbék MEL normál HDR10 UHD Blu-ray"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gambar P7 FEL kurva MEL standar HDR10 UHD Blu-ray"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "immagine P7 FEL curve MEL standard HDR10 UHD Blu-ray"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画質 映像 P7 FEL カーブ 曲線 MEL 標準 HDR10 UHD Blu-ray"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "화질 영상 P7 FEL 곡선 커브 MEL 표준 HDR10 UHD Blu-ray"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gambar imej P7 FEL lengkung MEL standard HDR10 UHD Blu-ray"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bilde P7 FEL kurver MEL standard HDR10 UHD Blu-ray"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "beeld P7 FEL curven curves MEL standaard HDR10 UHD Blu-ray"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz P7 FEL krzywe MEL standardowy HDR10 UHD Blu-ray"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imagem P7 FEL curvas MEL padrão HDR10 UHD Blu-ray"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "imagine P7 FEL curbe MEL standard HDR10 UHD Blu-ray"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "изображение P7 FEL кривые MEL стандартный HDR10 UHD Blu-ray"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "obraz P7 FEL krivky MEL štandardný HDR10 UHD Blu-ray"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika P7 FEL krivulje MEL standardno HDR10 UHD Blu-ray"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slika P7 FEL krive MEL standardni HDR10 UHD Blu-ray"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bild P7 FEL kurvor MEL standard HDR10 UHD Blu-ray"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาพ P7 FEL เส้นโค้ง MEL มาตรฐาน HDR10 UHD Blu-ray"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "görüntü P7 FEL eğriler MEL standart HDR10 UHD Blu-ray"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "зображення P7 FEL криві MEL стандартний HDR10 UHD Blu-ray"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تصویر P7 FEL منحنی خطوط MEL معیاری HDR10 UHD Blu-ray"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hình ảnh P7 FEL đường cong MEL tiêu chuẩn HDR10 UHD Blu-ray"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "画面 图像 P7 FEL 曲线 MEL 标准 HDR10 UHD Blu-ray 蓝光"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "畫面 影像 P7 FEL 曲線 MEL 標準 HDR10 UHD Blu-ray 藍光"
           }
         }
       }
@@ -1713675,8 +1719030,241 @@
         }
       }
     },
+    "“%@” is set up on another device. Sign in to watch it here — your login stays private to each device. You can also find it later under Settings ▸ Sync & Transfer." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تم إعداد «%@» على جهاز آخر. سجّل الدخول للمشاهدة هنا. تبقى بيانات تسجيل الدخول خاصة بكل جهاز. يمكنك العثور على الخادم لاحقًا في «الإعدادات ▸ المزامنة والنقل»."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сървърът „%@“ е настроен на друго устройство. Влезте, за да гледате тук. Данните ви за вход остават поверителни на всяко устройство. По-късно ще намерите сървъра и в „Настройки ▸ Синхронизиране и прехвърляне“."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“%@” অন্য ডিভাইসে সেটআপ করা হয়েছে। এখানে দেখতে সাইন ইন করুন। আপনার সাইন-ইনের তথ্য প্রতিটি ডিভাইসে আলাদা ও গোপন থাকে। পরে ‘সেটিংস ▸ সিঙ্ক ও স্থানান্তর’-এও এটি খুঁজে পাবেন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El servidor «%@» està configurat en un altre dispositiu. Inicia sessió per veure’n contingut aquí. Les dades d’accés es mantenen privades a cada dispositiu. També el trobaràs més endavant a «Configuració ▸ Sincronització i transferència»."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Server „%@“ je nastavený na jiném zařízení. Přihlaste se, abyste tu mohli sledovat jeho obsah. Přihlašovací údaje zůstávají soukromé na každém zařízení. Server najdete i později v části Nastavení ▸ Synchronizace a přenos."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serveren »%@« er sat op på en anden enhed. Log ind for at se indhold her. Dine loginoplysninger forbliver private på hver enhed. Du kan også finde serveren senere under Indstillinger ▸ Synkronisering og overførsel."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Der Server „%@“ ist auf einem anderen Gerät eingerichtet. Melde dich an, um hier Inhalte anzusehen. Deine Anmeldedaten bleiben auf jedem Gerät privat. Du findest den Server später auch unter Einstellungen ▸ Synchronisierung & Übertragung."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ο διακομιστής «%@» έχει ρυθμιστεί σε άλλη συσκευή. Συνδεθείτε για να παρακολουθήσετε το περιεχόμενό του εδώ. Τα στοιχεία σύνδεσής σας παραμένουν ιδιωτικά σε κάθε συσκευή. Μπορείτε να βρείτε ξανά τον διακομιστή στην ενότητα Ρυθμίσεις ▸ Συγχρονισμός και μεταφορά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El servidor «%@» está configurado en otro dispositivo. Inicia sesión para ver su contenido aquí. Tus datos de acceso se mantienen privados en cada dispositivo. También encontrarás el servidor más adelante en Ajustes ▸ Sincronización y transferencia."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سرور «%@» در دستگاه دیگری راه‌اندازی شده است. برای تماشای محتوای آن در این دستگاه وارد شوید. اطلاعات ورودتان در هر دستگاه خصوصی می‌ماند. بعداً هم می‌توانید سرور را در «تنظیمات ▸ همگام‌سازی و انتقال» پیدا کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Palvelin ”%@” on otettu käyttöön toisella laitteella. Kirjaudu sisään, niin voit katsoa sen sisältöä täällä. Kirjautumistietosi pysyvät yksityisinä kullakin laitteella. Löydät palvelimen myöhemmin myös kohdasta Asetukset ▸ Synkronointi ja siirto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le serveur « %@ » est configuré sur un autre appareil. Connectez-vous pour regarder son contenu ici. Vos identifiants restent privés sur chaque appareil. Vous pourrez aussi retrouver le serveur dans Réglages ▸ Synchronisation et transfert."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "השרת ״%@״ מוגדר במכשיר אחר. כדי לצפות בתוכן שלו כאן, יש להתחבר. פרטי ההתחברות שלך נשארים פרטיים בכל מכשיר. אפשר למצוא את השרת גם מאוחר יותר תחת ״הגדרות ▸ סנכרון והעברה״."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सर्वर “%@” दूसरे डिवाइस पर सेट अप है। उसका कॉन्टेंट यहाँ देखने के लिए साइन इन करें। आपकी साइन-इन जानकारी हर डिवाइस पर निजी रहती है। यह सर्वर बाद में सेटिंग्स ▸ सिंक और ट्रांसफ़र में भी मिलेगा।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poslužitelj „%@” postavljen je na drugom uređaju. Prijavite se da biste i ovdje gledali njegov sadržaj. Vaši podaci za prijavu ostaju privatni na svakom uređaju. Poslužitelj poslije možete pronaći i u odjeljku Postavke ▸ Sinkronizacija i prijenos."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Egy másik eszközön már beállította a következő szervert: „%@”. Jelentkezzen be, hogy itt is nézhesse a tartalmait. Bejelentkezési adatai minden eszközön privátak maradnak. A szervert később itt is megtalálja: Beállítások ▸ Szinkronizálás és átvitel."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Server “%@” sudah dikonfigurasi di perangkat lain. Masuk untuk menonton kontennya di sini. Data masuk Anda tetap bersifat pribadi di setiap perangkat. Anda juga dapat menemukan server ini nanti di Pengaturan ▸ Sinkronisasi & Transfer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il server “%@” è configurato su un altro dispositivo. Accedi per guardarne i contenuti qui. I dati di accesso restano privati su ciascun dispositivo. Puoi ritrovare il server anche in seguito in Impostazioni ▸ Sincronizzazione e trasferimento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "サーバ「%@」は別のデバイスで設定済みです。このデバイスで視聴するにはサインインしてください。サインイン情報はデバイス間で共有されません。サーバは後から「設定 ▸ 同期と転送」でも確認できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘%@’ 서버가 다른 기기에 설정되어 있습니다. 이 기기에서 시청하려면 로그인하세요. 로그인 정보는 기기 간에 공유되지 않습니다. 나중에 ‘설정 ▸ 동기화 및 전송’에서도 서버를 찾을 수 있습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pelayan “%@” telah disediakan pada peranti lain. Log masuk untuk menonton kandungannya di sini. Maklumat log masuk anda kekal peribadi pada setiap peranti. Anda juga boleh mencari pelayan ini kemudian di Tetapan ▸ Penyegerakan & Pemindahan."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serveren «%@» er konfigurert på en annen enhet. Logg på for å se innholdet her. Påloggingsinformasjonen din forblir privat på hver enhet. Du finner også serveren senere under Innstillinger ▸ Synkronisering og overføring."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "De server ‘%@’ is ingesteld op een ander apparaat. Meld je aan om de inhoud hier te bekijken. Je aanmeldgegevens blijven privé op elk apparaat. Je vindt de server later ook onder Instellingen ▸ Synchronisatie en overdracht."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serwer „%@” skonfigurowano na innym urządzeniu. Zaloguj się, aby oglądać tutaj jego zawartość. Dane logowania pozostają prywatne na każdym urządzeniu. Serwer znajdziesz później także w sekcji Ustawienia ▸ Synchronizacja i transfer."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O servidor “%@” está configurado em outro dispositivo. Entre para assistir ao conteúdo aqui. Seus dados de acesso permanecem privados em cada dispositivo. Você também pode encontrar o servidor depois em Ajustes ▸ Sincronização e transferência."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serverul „%@” este configurat pe alt dispozitiv. Conectează-te pentru a-i vedea conținutul aici. Datele de conectare rămân private pe fiecare dispozitiv. Găsești serverul și mai târziu în Setări ▸ Sincronizare și transfer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сервер «%@» настроен на другом устройстве. Войдите, чтобы смотреть его содержимое здесь. Данные для входа не передаются между устройствами. Позже сервер можно найти в разделе «Настройки ▸ Синхронизация и перенос»."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Server „%@“ je nastavený na inom zariadení. Prihláste sa, aby ste mohli sledovať jeho obsah aj tu. Prihlasovacie údaje ostávajú na každom zariadení súkromné. Server neskôr nájdete aj v časti Nastavenia ▸ Synchronizácia a prenos."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Strežnik »%@« je nastavljen v drugi napravi. Prijavite se, da si lahko njegovo vsebino ogledate tukaj. Podatki za prijavo ostanejo zasebni v vsaki napravi. Strežnik lahko pozneje najdete tudi v razdelku Nastavitve ▸ Sinhronizacija in prenos."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Server „%@“ je podešen na drugom uređaju. Prijavite se da biste gledali njegov sadržaj ovde. Podaci za prijavu ostaju privatni na svakom uređaju. Server možete kasnije pronaći i u odeljku Podešavanja ▸ Sinhronizacija i prenos."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Servern ”%@” är konfigurerad på en annan enhet. Logga in för att titta på innehållet här. Dina inloggningsuppgifter förblir privata på varje enhet. Du hittar också servern senare under Inställningar ▸ Synkronisering och överföring."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตั้งค่าเซิร์ฟเวอร์ “%@” ไว้บนอุปกรณ์อีกเครื่องแล้ว ลงชื่อเข้าใช้เพื่อรับชมที่นี่ ข้อมูลการลงชื่อเข้าใช้ของคุณจะเป็นส่วนตัวในแต่ละอุปกรณ์ และคุณยังค้นหาเซิร์ฟเวอร์นี้ภายหลังได้ที่ การตั้งค่า ▸ ซิงก์และถ่ายโอน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“%@” sunucusu başka bir aygıtta ayarlanmış. İçeriği burada izlemek için oturum açın. Oturum açma bilgileriniz her aygıtta gizli kalır. Sunucuyu daha sonra Ayarlar ▸ Eşzamanlama ve Aktarım bölümünde de bulabilirsiniz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сервер «%@» налаштовано на іншому пристрої. Увійдіть, щоб дивитися його вміст тут. Дані для входу залишаються приватними на кожному пристрої. Пізніше сервер також можна знайти в розділі «Налаштування ▸ Синхронізація й перенесення»."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سرور «%@» دوسری ڈیوائس پر سیٹ اپ ہے۔ اس کا مواد یہاں دیکھنے کے لیے سائن ان کریں۔ سائن ان کی معلومات ہر ڈیوائس پر نجی رہتی ہیں۔ یہ سرور بعد میں «ترتیبات ▸ ہم وقت سازی اور منتقلی» میں بھی مل جائے گا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Máy chủ “%@” đã được thiết lập trên thiết bị khác. Đăng nhập để xem nội dung trên thiết bị này. Thông tin đăng nhập của bạn vẫn được giữ riêng tư trên từng thiết bị. Bạn cũng có thể tìm lại máy chủ trong Cài đặt ▸ Đồng bộ & chuyển dữ liệu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "服务器“%@”已在另一台设备上设置。请在这台设备上登录后观看。登录信息不会在设备间共享。稍后也可在“设置 ▸ 同步与传输”中找到该服务器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "伺服器「%@」已在另一部裝置上設定。請在這部裝置上登入以觀看內容。裝置之間不會共享登入資訊。你之後也可以在「設定 ▸ 同步與移轉」中找到此伺服器。"
+          }
+        }
+      }
+    },
     "“%@” is set up on another device. Sign in to watch it here — your login stays private to each device. You can also find it later under Settings ▸ iCloud Sync." : {
       "comment" : "Alert message on tvOS when a server synced from another device is available to add locally. %@ is the server name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

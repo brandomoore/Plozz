@@ -483,19 +483,18 @@ enum ShareMediaParser {
         return (n, ns.substring(to: m.range.location))
     }
 
+    private static let seasonFolderPattern = try? NSRegularExpression(
+        pattern: #"^(?:(?:season|staffel|series)\s*|s)0*(\d{1,3})$"#
+    )
+
     static func seasonNumber(fromFolder folder: String?) -> Int? {
         guard let folder else { return nil }
         let l = folder.lowercased().trimmingCharacters(in: .whitespaces)
         if l == "specials" || l == "special" { return 0 }
         let ns = l as NSString
         let full = NSRange(location: 0, length: ns.length)
-        for pattern in [#"^(?:season|staffel|series)\s*0*(\d{1,3})$"#, #"^s0*(\d{1,3})$"#] {
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
-            if let m = regex.firstMatch(in: l, range: full), m.numberOfRanges >= 2 {
-                return Int(ns.substring(with: m.range(at: 1)))
-            }
-        }
-        return nil
+        guard let match = seasonFolderPattern?.firstMatch(in: l, range: full) else { return nil }
+        return Int(ns.substring(with: match.range(at: 1)))
     }
 
     static func isSeasonFolder(_ name: String) -> Bool {
@@ -576,14 +575,17 @@ enum ShareMediaParser {
         return (title, year, stackedPartToken(fileName: fileName))
     }
 
+    private static let stackedPartPattern = try? NSRegularExpression(
+        pattern: #"\b(cd|dvd|disc|disk|part|pt)\s*0*(\d{1,2})\b"#
+    )
+
     /// The player cannot concatenate parts, so grouping them as alternate versions would make
     /// each choice play only part of the movie.
     static func stackedPartToken(fileName: String) -> String? {
         let stem = (fileName as NSString).deletingPathExtension.lowercased()
         let ns = stem as NSString
         let full = NSRange(location: 0, length: ns.length)
-        guard let regex = try? NSRegularExpression(pattern: #"\b(cd|dvd|disc|disk|part|pt)\s*0*(\d{1,2})\b"#),
-              let m = regex.firstMatch(in: stem, range: full), m.numberOfRanges >= 3,
+        guard let m = stackedPartPattern?.firstMatch(in: stem, range: full),
               let n = Int(ns.substring(with: m.range(at: 2))) else { return nil }
         let word = ns.substring(with: m.range(at: 1))
         return "\(word)\(n)"

@@ -3,6 +3,47 @@ import XCTest
 
 @MainActor
 final class TrackerWatchHistoryTests: XCTestCase {
+    func testQuickResumeRefreshRequiresTheRightShowAndDoesNotRegressLocalPlayback() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let pause = try TrackerHistoryObservation(
+            recordID: "resume/7", kind: .episode, identities: [.external(source: "series-tvdb:s1e2", value: "100")],
+            season: 1, episode: 2, requiresExactEpisodeIdentity: true, fact: .pausedProgress(60, at: .now))
+        history.install(.init(reads: [.partialTrakt(connectionID: "viewer", observations: [pause])]))
+        let episode = MediaItem(id: "a", title: "A", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                                runtime: 1000, providerIDs: ["SeriesTvdb": "100"])
+        var other = episode
+        other.providerIDs = ["SeriesTvdb": "200"]
+        var newer = episode
+        newer.resumePosition = 800
+        newer.lastPlayedAt = .distantFuture
+        var next = episode
+        next.episodeNumber = 3
+        let cards = history.updatingResumes(in: [other, episode, newer, next], policy: .default)
+        XCTAssertEqual(cards.map(\.resumePosition), [nil, 600, 800, nil])
+    }
+
+    func testRefreshingTraktProgressReindexesChangedTargetsAndKeepsPriorReadersIsolated() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let first = MediaItem(id: "a", title: "A", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "12"])
+        let second = MediaItem(id: "b", title: "B", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "13"])
+        func update(_ id: String, percent: Double) throws -> TrackerWatchHistory.Index {
+            let pause = try TrackerHistoryObservation(recordID: "resume/1", kind: .movie,
+                identities: [.external(source: "tmdb", value: id)], fact: .pausedProgress(percent, at: .now))
+            let index = TrackerWatchHistory.Index(
+                reads: [.partialTrakt(connectionID: "viewer", observations: [pause])], reusing: history
+            )
+            history.install(index)
+            return index
+        }
+        let original = try update("12", percent: 20)
+        _ = try update("12", percent: 60)
+        XCTAssertEqual(original.project(first).resumePosition, 200)
+        XCTAssertEqual(history.project(first).resumePosition, 600)
+        _ = try update("13", percent: 80)
+        XCTAssertNil(history.project(first).resumePosition)
+        XCTAssertEqual(history.project(second).resumePosition, 800)
+    }
+
     func testDismissalTargetsOnlyTraktPauseAndHidesSuccessorUntilNewPlayback() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let key = UUID().uuidString
@@ -195,6 +236,21 @@ final class TrackerWatchHistoryTests: XCTestCase {
         history.replace(snapshots: [trakt, try .init(trackerID: "simkl", connectionID: "other",
                                                       observations: [watch], expectedCount: 1)])
         XCTAssertEqual(history.episodeProgress(for: show)?.watches, [.init(season: 1, episode: 5)])
+    }
+
+    func testSeriesProjectionAndProgressKeepConflictingAliasesSeparate() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let watches = try (1...3).map { number in
+            try TrackerHistoryObservation(recordID: "\(number)", kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e\(number)", value: "7"),
+                             .external(source: "series-tmdb:s1e\(number)", value: number == 3 ? "9" : "8")],
+                season: 1, episode: number, fact: .watched(at: Date(timeIntervalSince1970: Double(number))))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: watches, expectedCount: watches.count)])
+        let show = MediaItem(id: "s", title: "Show", kind: .series, providerIDs: ["Tvdb": "7", "Tmdb": "8"])
+        XCTAssertEqual(history.project(show).lastPlayedAt, Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(history.episodeProgress(for: show)?.watches.map(\.episode), [2, 1])
     }
 
     func testEveryTrackerCanTargetItsVerifiedProgressWithoutInventingEpisodes() throws {

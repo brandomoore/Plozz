@@ -3,6 +3,57 @@ import UIKit
 
 @MainActor
 final class LibraryHeldScrollTests: XCTestCase {
+    func testScanBoundaryCalibration() throws {
+        guard let arm = ProcessInfo.processInfo.environment["PLOZZ_GRID_ARM"],
+              ["boundary-idle", "boundary-scan"].contains(arm) else { throw XCTSkip("Opt-in scan calibration") }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchEnvironment["PLOZZ_SCAN_ARM"] = String(arm.dropFirst("boundary-".count))
+        app.launchArguments = [
+            "--production-home-fixture", "--pinned-home", "--hero-showcase-home", "--cached-home-hero",
+            "--home-performance-fixture", "--held-home-artwork", "--hero-showcase-latency-probe",
+            "-PlozzHardwareTier", "legacy"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let report = app.staticTexts["hero-boundary-latency"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        let complete = NSPredicate { _, _ in !["waiting", "ready"].contains(report.label) }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: complete, object: nil)], timeout: 40), .completed)
+        let samples = try JSONDecoder().decode([[String: Double]].self, from: Data(report.label.utf8))
+        XCTAssertEqual(samples.count, 10)
+    }
+
+    func testHomeScanNavigation() throws {
+        guard #available(tvOS 26.0, *),
+              let arm = ProcessInfo.processInfo.environment["PLOZZ_GRID_ARM"],
+              ["idle", "scan", "control"].contains(arm) else { throw XCTSkip("Opt-in Home scan comparison") }
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--production-home-fixture", "-PlozzHardwareTier", "legacy"]
+        if arm == "control" { app.launchArguments.append("--home-hitch-positive-control") }
+        app.launchEnvironment = ["PLOZZ_SCAN_ARM": arm, "PLZPERF_ANIMATIONS": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.wait(for: \.hasFocus, toEqual: true, timeout: 20))
+        let options = XCTMeasureOptions()
+        options.iterationCount = 4
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        let route: [XCUIRemote.Button] = [.down, .right, .right, .right, .right, .left, .left, .left, .left, .down, .up, .up]
+        measure(metrics: [XCTHitchMetric(application: app), XCTCPUMetric(application: app)], options: options) {
+            startMeasuring()
+            let start = ProcessInfo.processInfo.systemUptime
+            for (index, direction) in route.enumerated() {
+                Thread.sleep(forTimeInterval: max(0, start + Double(index) * 0.5 - ProcessInfo.processInfo.systemUptime))
+                XCUIRemote.shared.press(direction)
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+            stopMeasuring()
+            XCTAssertTrue(hero.hasFocus)
+        }
+    }
+
     func testSeeAllGridHitches() throws {
         guard #available(tvOS 26.0, *),
               let arm = ProcessInfo.processInfo.environment["PLOZZ_GRID_ARM"] else {

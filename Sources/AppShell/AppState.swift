@@ -888,34 +888,24 @@ public final class AppState {
 
     @MainActor
     @discardableResult
-    public func applyReceivedSetup(_ received: SyncSetupService.ReceivedSetup) -> SyncSetupService.ApplyOutcome {
-        let store = accountsProviders.accountStore
-        let receiverWasConfigured = profilesModel.firstRunProfileSetupComplete
-        var pendingStore = PendingSyncedServersStore()
-        received.retainPendingServers(in: &pendingStore)
-
-        let incomingProfiles = received.config.profiles.map(\.profile)
-        if !incomingProfiles.isEmpty {
-            profilesModel.importProfiles(incomingProfiles)
+    public func applyReceivedSetup(_ received: SyncSetupService.ReceivedSetup, generation: Int) throws -> SyncSetupService.ApplyOutcome {
+        guard permitsSourceSetup(generation: generation), !profilesModel.activeProfile.isKids,
+              !canEnterApp || isActiveProfileAuthorized else { throw AppError.accessRestricted }
+        let (outcome, imported) = try received.install(
+            in: accountsProviders.accountStore, profiles: profilesModel, prepare: accountsProviders.prepareSourceRegistration
+        )
+        accountsProviders.reloadAccounts()
+        if outcome.isTotalCredentialFailure {
+            apply(.accountsChanged(accountsProviders.accounts))
+            return outcome
         }
-        for snap in received.config.profileSettings {
-            guard let profile = profilesModel.profiles.first(where: { $0.id == snap.profileID }) else { continue }
-            ProfileSettingsTransfer.apply(
-                snap.entries,
-                namespace: profile.settingsNamespace(isDefault: profilesModel.isDefault(profile))
-            )
-        }
-
-        let descByID = Dictionary(received.config.accounts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let secretByID = Dictionary((received.secrets?.accounts ?? []).map { ($0.accountID, $0) }, uniquingKeysWith: { a, _ in a })
-        let shareByID = Dictionary((received.secrets?.shares ?? []).map { ($0.accountID, $0) }, uniquingKeysWith: { a, _ in a })
-        if let seerr = received.secrets?.seerr {
+        if let seerr = received.secrets?.seerr, !imported.isEmpty {
             Self.installSeerrSecretIfAbsent(seerr)
             if let url = URL(string: seerr.baseURL) {
                 do {
                     try Self.seerrAccountConnectionStore().importLegacyIfAbsent(
                         SeerConnection(baseURL: url, apiKey: seerr.apiKey),
-                        profiles: received.config.profiles.map(\.profile)
+                        profiles: imported
                     )
                 } catch { PlozzLog.auth.error("Seerr legacy pairing could not restore profile connections") }
             }
@@ -924,79 +914,11 @@ public final class AppState {
         if let seerrProfiles = received.secrets?.seerrProfiles {
             do {
                 try Self.seerrAccountConnectionStore().importAPIKeysIfAbsent(
-                    seerrProfiles, allowedProfiles: Set(received.config.profiles.map(\.profile.id))
+                    seerrProfiles, allowedProfiles: Set(imported.map(\.id))
                 )
                 Task { [seerService] in await seerService.reloadConnection() }
             } catch { PlozzLog.auth.error("Seerr pairing could not restore profile connections") }
         }
-        var expected = 0, added = 0
-        var failedAccountIDs: [String] = []
-        for auth in received.application.authorizedAuthorizations {
-            guard let desc = descByID[auth.id] else { continue }
-            if let secret = secretByID[auth.id], secret.provider.permitsCredentialTransfer {
-                expected += 1
-                let baseURL = desc.candidateBaseURLs.first ?? URL(string: secret.trustedOrigin) ?? URL(string: "https://localhost")!
-                let server = MediaServer(id: desc.serverID, name: desc.serverName, baseURL: baseURL,
-                                         provider: desc.provider,
-                                         connectionURLs: desc.candidateBaseURLs.isEmpty ? nil : desc.candidateBaseURLs)
-                let account = Account(id: desc.id, server: server, userID: desc.userID, userName: desc.userName,
-                                      avatarURL: desc.avatarURL, deviceID: secret.deviceID)
-                do {
-                    try accountsProviders.prepareSourceRegistration()
-                    try store.add(account, token: secret.token)
-                    added += 1
-                }
-                catch {
-                    failedAccountIDs.append(desc.id)
-                    PlozzLog.auth.error("Sync setup: failed to add transferred account \(desc.id): \(error.localizedDescription)")
-                }
-            } else if let share = shareByID[auth.id] {
-                guard let baseURL = desc.candidateBaseURLs.first else {
-                    PlozzLog.auth.error("Sync setup: share \(desc.id) has no reachable URL — skipping (re-add it on this device)")
-                    continue
-                }
-                guard let envelope = try? MediaShareCredentialCodec.decodeVersioned(share.credentialEnvelope) else {
-                    PlozzLog.auth.error("Sync setup: share \(desc.id) credential envelope failed to decode — skipping")
-                    continue
-                }
-                if case .generatedKey = envelope.authentication {
-                    // Generated SSH keys stay on the source device. A share
-                    // that requires one must be added locally and does not
-                    // count as an attempted restore.
-                    PlozzLog.auth.error("Sync setup: share \(desc.id) uses a device-local SSH key — skipping (re-add it on this device)")
-                    continue
-                }
-                expected += 1
-                let server = MediaServer(id: desc.serverID, name: desc.serverName, baseURL: baseURL,
-                                         provider: .mediaShare,
-                                         connectionURLs: desc.candidateBaseURLs.isEmpty ? nil : desc.candidateBaseURLs,
-                                         mediaShareLibraryConfiguration: desc.mediaShareLibraryConfiguration)
-                let account = Account(id: desc.id, server: server, userID: desc.userID, userName: desc.userName,
-                                      avatarURL: desc.avatarURL, deviceID: store.deviceID())
-                do {
-                    try accountsProviders.prepareSourceRegistration()
-                    try store.addMediaShare(account, credential: envelope, generatedPrivateKey: nil)
-                    added += 1
-                }
-                catch {
-                    failedAccountIDs.append(desc.id)
-                    PlozzLog.auth.error("Sync setup: failed to add transferred share \(desc.id): \(error.localizedDescription)")
-                }
-            }
-        }
-        let outcome = SyncSetupService.ApplyOutcome(
-            expectedCredentialed: expected, addedCredentialed: added,
-            failedAccountIDs: failedAccountIDs, importedProfiles: incomingProfiles.count
-        )
-        accountsProviders.reloadAccounts()
-        if outcome.isTotalCredentialFailure {
-            apply(.accountsChanged(accountsProviders.accounts))
-            PlozzLog.auth.error("Sync setup: all \(expected) credentialed account(s) failed to persist — not completing setup")
-            return outcome
-        }
-
-        profilesModel.applySetupMemberships(from: received.config, receiverWasConfigured: receiverWasConfigured)
-
         profilesModel.markFirstRunProfileSetupComplete()
         accountsProviders.refreshActiveAccountSelection()
         rebuildSettingsModels()

@@ -53,10 +53,10 @@ Each outbox drain reports which trackers changed. Refresh active readers
 together, but wait for Trakt's activity and playback pages to catch up only
 after a Trakt write. Server-led Continue Watching need not wait for trackers.
 
-`TrackerHistoryBaseline` is disposable evidence for WeTrakr, Simkl and
-MDBList. Scope it to the tracker, profile, grant and activation. Load it
-alongside live activity; each reader decides which revisions and positions
-can be reused. A damaged or missing file costs a full read. A failed network
+`TrackerHistoryBaseline` is disposable evidence for WeTrakr, Simkl,
+MDBList and Trakt's display-only reads. Scope it to the tracker, profile,
+grant and activation. Check live activity; each reader decides which revisions
+and positions can be reused. A damaged or missing file costs a full read. A failed network
 request cannot authorize an offline snapshot.
 
 ## Tracker Continue Watching
@@ -64,19 +64,27 @@ request cannot authorize an offline snapshot.
 Keep per-library matches for scoped browsing. Within one account, rank and
 deduplicate playable item IDs before limiting either a preview or a full row.
 For providers with concurrent episode windows, read up to four title pages,
-indexed title batches or cached episode-ID batches together. Consume them
-in request order. An access denial from any in-flight request overrides
+including Upcoming scans, indexed title batches or cached episode-ID batches
+together. Consume them in request order. An access denial from any in-flight request overrides
 partial success and rate limits.
+
+Cold Continue Watching scans stop at 1,000 titles or five pages per kind.
+Jellyfin and Emby read 500 titles per page and skip Collections probes for
+tracker discovery. Upcoming scans the full series catalog and limits schedule
+requests and episode checks separately, so slow rosters don't hold up dates.
 
 Resolve movie pauses, shows without a reliable activity bound and two batches
 of the most recent numbered shows in each eligible library first. Publish
 only cards strictly newer than every unresolved show's activity across all
-libraries. Withhold ties. Finish the same traversal for the full row and
+libraries. Defer the entire group tied at the cutoff to the full row and
 scoped paging. Never cache a preview as a complete library.
 
 Index distinct tracker title keys once per history snapshot. Upcoming can
 skip just-checked shows without a continuing episode from the same Home
-load, but never reuse a playable card. For sparse series matches, keep
+load, but never reuse a playable card. Reuse the verified series from
+Upcoming's catalog scan. For shows already known to be watched, resolve
+the next episode only for current or future releases. Still check pauses
+that can add a show without a completed episode. For sparse series matches, keep
 only IDs from a complete scan matching every tracked show. Recheck them in
 the authorized library, and rescan on missing matches or new interests.
 

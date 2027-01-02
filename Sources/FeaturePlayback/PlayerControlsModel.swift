@@ -191,7 +191,11 @@ enum PlaybackOverlayPresentation {
 @MainActor
 @Observable
 public final class UpNextModel {
-    public var info: UpNextInfo?
+    var lookup: UpNextLookup<UpNextInfo> = .resolved(nil)
+    public var info: UpNextInfo? {
+        get { lookup.item }
+        set { lookup = .resolved(newValue) }
+    }
 
     enum Disposition {
         case available, dismissed, advancing, manualRetry
@@ -525,7 +529,8 @@ public final class PlayerControlsModel {
     }
 
     public var skipButtonVisible: Bool {
-        guard activeSkipSegment != nil else { return false }
+        guard !upNextCard.isPresenting, upNextCard.disposition != .advancing,
+              activeSkipSegment != nil, !upNextHasPriority else { return false }
         // Up Next or other skip modes may have loaded these markers. Even a grace-window
         // seek must respect Off for this kind.
         guard skipMode != .off else { return false }
@@ -562,15 +567,18 @@ public final class PlayerControlsModel {
         skipSegments.segments.contains { $0.kind == .credits }
     }
 
-    /// This is an offer, not permission to advance. A post-credits preview does not cancel the
-    /// offer.
-    public var upNextActive: Bool {
-        guard cinemaSession == nil, !upNextCard.dismissed, upNextCard.info != nil, duration.isFinite,
-              currentSeconds > 0, currentSeconds < duration else { return false }
+    var upNextHasPriority: Bool {
+        guard cinemaSession == nil, !upNextCard.dismissed, upNextCard.lookup.reservesPrompt else { return false }
         let lastCredits = skipSegments.segments.last { $0.kind == .credits }
         if let landing = skipSegments.seekLanding, !landing.isWithinGrace,
            landing.segmentID == lastCredits?.id { return false }
-        return isNearEndByTime || lastCredits.map { currentSeconds >= $0.start } == true
+        return UpNextWindow(position: currentSeconds, duration: duration, creditsStart: lastCredits?.start,
+                            lead: upNextCard.leadSeconds) == .offering
+    }
+
+    /// This is an offer, not permission to advance. A post-credits preview does not cancel the offer.
+    public var upNextActive: Bool {
+        upNextHasPriority && upNextCard.info != nil
     }
 
     var shouldPresentUpNextPassively: Bool {

@@ -94,21 +94,44 @@ class SubtitleHardwareGateTests(unittest.TestCase):
                 print(f"Artifacts: {self.log.parent}", file=stdout)
                 if route:
                     print(f"PLZREMOTE_SUBTITLE route={route}", file=stdout)
+                    print(f"PLZREMOTE_SUBTITLE paired {paired}/120", file=stdout)
 
             launch.side_effect = capture
             route = None
             with self.assertRaisesRegex(ValueError, "video route"):
                 witness("http://127.0.0.1/clip.mkv", self.log, "ass")
             route = "localHLS"
+            paired = 120
             for codec, text in [("subrip", True), ("webvtt", True), ("hdmv_pgs_subtitle", False), ("ass", False)]:
                 folder = self.log.parent / codec
                 folder.mkdir()
                 result = witness("http://127.0.0.1/clip.mkv", folder / "capture.log", codec)
                 check.assert_called_with(frames, text=text, minimum_positions=8)
                 self.assertEqual(result, {"screens": str(frames), "route": route, "errors": []})
+            paired = 119
+            result = witness("http://127.0.0.1/clip.mkv", self.log.parent / "partial.log", "ass")
+            self.assertIn("unexpected timed-picture coverage 119/120", result["errors"])
+            route, paired = "software", 0
+            folder = self.log.parent / "software"
+            folder.mkdir()
+            result = witness("http://127.0.0.1/clip.mkv", folder / "capture.log", "ass")
+            self.assertEqual(result["errors"], [])
 
 
 class SubtitleFrameProbeTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "Screenshot comparison requires NumPy")
+    def test_picture_identity_survives_tone_mapping_but_rejects_repeats_and_disagreeing_axes(self):
+        import numpy as np
+
+        y, x = np.indices((20, 20))
+        a, b = (x > 3) * 60, (x > 12) * 60
+        c, d = (y > 3) * 60, (y > 12) * 60
+        references = np.array([a + c, b + d, x + y, x + y])
+        mapped = 255 * ((b + d) / 120) ** 0.7
+        matches = list(PROBE.picture_matches(references, np.array([mapped, a + d, x + y, x * 0])))
+        self.assertEqual(matches[0], (1, True))
+        self.assertFalse(any(clear for _, clear in matches[1:]))
+
     def test_recording_checks_preroll_repeats_wrap_skips_and_ambiguous_refreshes(self):
         frames = [(i, i) for i in range(1, 29)] + [(28, 28), (1, 1)]
         with contextlib.redirect_stdout(io.StringIO()):

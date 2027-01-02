@@ -79,6 +79,8 @@ final class TrackerHistoryFeedTests: XCTestCase {
         let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.combined) { items in
             let started = await requests.values
             XCTAssertTrue(started.contains("roster:series-d"))
+            XCTAssertFalse(started.contains("roster:a"), "No member of the tied group can affect the preview")
+            XCTAssertFalse(started.contains("roster:b"))
             XCTAssertFalse(started.contains("roster:c"))
             await previews.add(items.map(\.id).joined(separator: ","))
         }
@@ -156,7 +158,7 @@ final class TrackerHistoryFeedTests: XCTestCase {
         }
     }
 
-    func testTargetedReadsUseTheirOwnLimitOnlyWhenEveryShowHasNumberedProgress() async throws {
+    func testMixedReadsUseTheRosterLimitUntilOnlyNumberedProgressRemains() async throws {
         for mixed in [false, true] {
             var provider = try catalog(failures: [:])
             provider.trackerWindowConcurrency = 2
@@ -178,6 +180,27 @@ final class TrackerHistoryFeedTests: XCTestCase {
             XCTAssertEqual(pending.sorted(), mixed ? ["batch:a,b,c", "roster:a"] : ["batch:a,b,c", "roster:a", "roster:b"])
             XCTAssertEqual(rows.map(\.id), mixed ? ["a-next", "b-next"] : ["a-next", "b-next", "c-next"])
         }
+    }
+
+    func testFullRowResumesConcurrentWindowsAfterAnAlternateOrderRoster() async throws {
+        var provider = try catalog(failures: [:], shows: ["a", "b", "c", "series-d", "series-e"])
+        provider.trackerWindowConcurrency = 2
+        provider.alternateOrder = "c"
+        let started = expectation(description: "Both remaining windows start before either finishes")
+        started.expectedFulfillmentCount = 2
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let barrier = Task { for await _ in gate {} }
+        provider.beforeRoster = { id in
+            guard id == "series-d" || id == "series-e" else { return }
+            started.fulfill()
+            await barrier.value
+        }
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let load = Task { try await feed.items(.nextUp, inLibraries: ["shows"]) }
+        await fulfillment(of: [started], timeout: 2)
+        release.finish()
+        let rows = try await load.value
+        XCTAssertEqual(rows.map(\.id), ["a-next", "b-next", "series-d-next", "series-e-next"])
     }
 
     func testOverlappingRostersKeepCompleteShowsAndDropFailedPages() async throws {
@@ -422,6 +445,61 @@ final class TrackerHistoryFeedTests: XCTestCase {
         return FeedCatalog(history: history, index: index, failures: failures)
     }
 
+    func testUpcomingOverlapsOnlyTheNextBatchAndHonorsAnInflightDenial() async throws {
+        var provider = FeedCatalog(history: try makeHistory())
+        provider.trackerWindowConcurrency = 2
+        provider.inventories["shows"] = (1...8).map { MediaItem(id: "\($0)", title: "Show", kind: .series) }
+        let first = try await provider.items(in: "shows", kind: .series, page: .init(startIndex: 0, limit: 2))
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let overlapping = expectation(description: "Third page starts while the second is blocked")
+        provider.beforePage = { offset in
+            if offset == 2 {
+                for await _ in gate {}
+                throw AppError.serverUnreachable
+            }
+            if offset == 4 {
+                overlapping.fulfill()
+                throw AppError.unauthorized
+            }
+        }
+        let library = MediaLibrary(id: "shows", title: "Series", kind: .series)
+        let account = ResolvedAccount(account: .init(id: "active", from: provider.session), provider: provider)
+        let feed = TrackerHistoryFeed(account: account, upcomingLibraries: [library])
+        _ = try await feed.upcomingSeriesKeys()
+        let read = Task { try await feed.upcomingPages(after: first, in: library, limit: 2) }
+        await fulfillment(of: [overlapping], timeout: 3)
+        release.finish()
+        do { _ = try await read.value; XCTFail("The denial must supersede the earlier transport failure") }
+        catch AppError.unauthorized {}
+        let reads = await provider.requests.values
+        XCTAssertFalse(reads.contains("page:6"))
+    }
+
+    func testUpcomingReusesVerifiedTitlesAndRejectsDeferredChecksAfterHistoryChanges() async throws {
+        let provider = try catalog(failures: [:], shows: ["a"])
+        let account = ResolvedAccount(account: .init(id: "active", from: provider.session), provider: provider)
+        let library = MediaLibrary(id: "shows", title: "Series", kind: .series)
+        let initial = TrackerHistoryFeed(account: account, upcomingLibraries: [library])
+        _ = try await initial.upcomingSeriesKeys()
+        let cold = try await initial.upcomingSeries(in: library)
+        XCTAssertNil(cold)
+        try await initial.rememberUpcomingSeries(["a": [.external(source: "tvdb", value: "7")]], in: library)
+
+        let feed = TrackerHistoryFeed(account: account, upcomingLibraries: [library])
+        _ = try await feed.upcomingSeriesKeys()
+        let verified = try await feed.upcomingSeries(in: library)
+        try await feed.useUpcomingCatalog(XCTUnwrap(verified).map(provider.history.project), in: library)
+        let immediate = try await feed.items(.combined)
+        XCTAssertTrue(immediate.isEmpty)
+        let reads = await provider.requests.values
+        XCTAssertEqual(reads, ["batch:a"])
+        provider.history.replace(snapshots: [])
+        do {
+            _ = try await feed.continuingEpisode(for: "a")
+            XCTFail("An old schedule cannot use a different viewer's history")
+        } catch is CancellationError {}
+    }
+
     func testOverlappingLibrariesCountEachPlayableIDOnceBeforeLimitingButKeepScopedRows() async throws {
         let show = MediaItem(id: "a", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
         let copy = MediaItem(id: "b", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
@@ -535,6 +613,7 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowPr
     var alternateOrder: String?
     let trackerWindowHints = TrackerWindowHints()
     var beforeRoster: (@Sendable (String) async -> Void)?
+    var beforePage: (@Sendable (Int) async throws -> Void)?
     let history: TrackerWatchHistory
     var index: IdentityIndexSnapshotStore?
     var failures: [String: AppError] = [:]
@@ -620,6 +699,7 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowPr
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         if let items = inventories[containerID] {
             await requests.add("page:\(page.startIndex)")
+            try await beforePage?(page.startIndex)
             return .init(items: Array(items.dropFirst(page.startIndex).prefix(page.limit)),
                          startIndex: page.startIndex, totalCount: items.count)
         }

@@ -4,6 +4,45 @@ import CoreModels
 
 @MainActor
 final class InitialSetupRestorationTests: XCTestCase {
+    func testRestoredSingleProfileStaysSetUpAfterRelaunchWithoutUnlocking() async throws {
+        let suite = "RestoredProfile.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let model = InitialSetupRestoration(flag: SyncSetupFeatureFlag(defaults: defaults))
+        var profile = profiles.activeProfile
+        profile.lock = try XCTUnwrap(ProfileLock.make(pin: "1234", iterations: 10))
+        profiles.update(profile)
+        XCTAssertFalse(profiles.firstRunProfileSetupComplete)
+        model.start {
+            await model.confirmRestoredSetup(profiles) { $0 == profile.id }
+        }
+        await model.waitForCompletion()
+        let relaunched = ProfilesModel(store: ProfileStore(defaults: defaults))
+        XCTAssertTrue(relaunched.firstRunProfileSetupComplete)
+        XCTAssertTrue(relaunched.activeProfile.isLocked)
+    }
+
+    func testEmptyOrInterruptedRestoreDoesNotFinishTheLocalProfile() async throws {
+        let suite = "IncompleteRestore.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let flag = SyncSetupFeatureFlag(defaults: defaults)
+        let model = InitialSetupRestoration(flag: flag)
+        model.start { await model.confirmRestoredSetup(profiles) { _ in false } }
+        await model.waitForCompletion()
+        XCTAssertFalse(profiles.firstRunProfileSetupComplete)
+        model.start {
+            await model.confirmRestoredSetup(profiles) { _ in
+                flag.isEnabled = false
+                return true
+            }
+        }
+        await model.waitForCompletion()
+        XCTAssertFalse(profiles.firstRunProfileSetupComplete)
+    }
+
     func testFirstLaunchOnlyRestoresWhenThereIsACloudSetup() async throws {
         for exists in [false, true] {
             let suite = "InitialSetupLookup.\(UUID())"

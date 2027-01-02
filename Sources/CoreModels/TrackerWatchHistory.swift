@@ -5,9 +5,14 @@ import Observation
 /// different viewer mid-read.
 @Observable
 public final class TrackerWatchHistory: @unchecked Sendable {
+    package final class WatchPrefix: Sendable {
+        package let count: Int
+        package init(count: Int) { self.count = count }
+    }
+
     package enum Read: Sendable {
         case complete(TrackerHistorySnapshot)
-        case partialTrakt(connectionID: String, observations: [TrackerHistoryObservation])
+        case partialTrakt(connectionID: String, observations: [TrackerHistoryObservation], watches: WatchPrefix? = nil)
 
         package var snapshot: TrackerHistorySnapshot? {
             if case .complete(let snapshot) = self { return snapshot }
@@ -18,14 +23,27 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         package var connectionID: String {
             switch self {
             case .complete(let snapshot): snapshot.connectionID
-            case .partialTrakt(let connectionID, _): connectionID
+            case .partialTrakt(let connectionID, _, _): connectionID
             }
         }
         package var observations: [TrackerHistoryObservation] {
             switch self {
             case .complete(let snapshot): snapshot.observations
-            case .partialTrakt(_, let observations): observations
+            case .partialTrakt(_, let observations, _): observations
             }
+        }
+
+        var watches: WatchPrefix? {
+            if case .partialTrakt(_, _, let watches) = self { return watches }
+            return nil
+        }
+
+        package func hasSameContent(as previous: Read) -> Bool {
+            guard (snapshot == nil) == (previous.snapshot == nil) else { return false }
+            if let watches, watches === previous.watches {
+                return observations.dropFirst(watches.count).elementsEqual(previous.observations.dropFirst(watches.count))
+            }
+            return observations == previous.observations
         }
     }
 
@@ -58,7 +76,61 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor package var pendingTraktWrite = false
     @MainActor package var retryIncomplete = false
     @MainActor public var refreshFailed = false
+    @MainActor package var accessDenied = false
     @MainActor package var preparingSnapshot = false
+    @MainActor package var upcomingPreview: UpcomingPreview? {
+        didSet { oldValue?.finish() }
+    }
+    @MainActor package var upcomingReadScope: String? {
+        if let upcomingPreview { return upcomingPreview.id.uuidString }
+        guard let scope = exportScope else { return nil }
+        if accessDenied { return "denied:\(scope)" }
+        return preparingSnapshot ? "preparing:\(scope)" : scope
+    }
+
+    @MainActor package final class UpcomingPreview {
+        package struct Page: Sendable {
+            package let shows: [[MediaIdentity]]
+            package let verifiedWatches: @Sendable ([MediaIdentity]) async throws -> [TrackerHistoryObservation]
+
+            package init(shows: [[MediaIdentity]],
+                         verifiedWatches: @escaping @Sendable ([MediaIdentity]) async throws -> [TrackerHistoryObservation]) {
+                self.shows = shows
+                self.verifiedWatches = verifiedWatches
+            }
+        }
+
+        package let id = UUID()
+        private var page: Page?
+        private var readers: [AsyncStream<Page>.Continuation] = []
+        private var finished = false
+
+        package init() {}
+
+        package func firstPage() async -> Page? {
+            if finished || Task.isCancelled { return nil }
+            if let page { return page }
+            let (stream, reader) = AsyncStream<Page>.makeStream()
+            readers.append(reader)
+            return await stream.first { _ in true }
+        }
+
+        package func publish(_ value: Page) {
+            guard !finished, page == nil else { return }
+            page = value
+            for reader in readers { reader.yield(value); reader.finish() }
+            readers.removeAll()
+        }
+
+        fileprivate func finish() {
+            finished = true
+            page = nil
+            for reader in readers { reader.finish() }
+            readers.removeAll()
+        }
+    }
+    @MainActor private var recentPreviewAfter: Date?
+    @MainActor package var isRecentPreview: Bool { recentPreviewAfter != nil }
     @MainActor private var dismissalKey: String?
     @MainActor private var dismissed: [String: Date] = [:]
     @MainActor private var removePause: ((TrackerHistoryObservation?) async throws -> Void)?
@@ -144,7 +216,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor package func canDismiss(_ item: MediaItem) -> Bool {
-        guard dismissalKey != nil, item.kind == .movie || item.kind == .episode,
+        guard !isRecentPreview, dismissalKey != nil, item.kind == .movie || item.kind == .episode,
               Self.dismissalID(item) != nil, let current = lock.withLock({ index }) else { return false }
         guard current.partialTrakt else { return true }
         do { return try current.traktPause(for: item) == nil }
@@ -165,8 +237,10 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor package func visibleEntries(_ items: [MediaItem]) -> [MediaItem] {
-        guard !dismissed.isEmpty else { return items }
+        guard !dismissed.isEmpty || isRecentPreview else { return items }
         return items.filter { item in
+            if let recentPreviewAfter, (item.lastPlayedAt ?? .distantPast) <= recentPreviewAfter { return false }
+            if dismissed.isEmpty { return true }
             guard let id = Self.dismissalID(item), let date = dismissed[id] else { return true }
             return (item.lastPlayedAt ?? .distantPast) > date
         }
@@ -199,16 +273,24 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor package var viewerScope: String? {
-        _ = revision
-        return enabled ? sessionID.uuidString : nil
+        let authority = authorityRevision
+        return enabled ? "\(sessionID.uuidString):\(authority)" : nil
+    }
+
+    @MainActor package var upcomingCacheScope: String? {
+        guard enabled, let dismissalKey else { return exportScope }
+        return "admission:\(dismissalKey)"
     }
 
     @MainActor public func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }
         lock.withLock { index = enabled ? Index([]) : nil }
         diagnosticRefresh = nil
+        upcomingPreview = nil
         preparingSnapshot = false
+        recentPreviewAfter = nil
         refreshFailed = false
+        accessDenied = false
         pendingTraktWrite = false
         retryIncomplete = false
         refreshGeneration &+= 1
@@ -228,17 +310,18 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         install(Index(snapshots), replacingAuthority: true)
     }
 
-    @MainActor package func install(_ replacement: Index, replacingAuthority: Bool = false) {
+    @MainActor package func install(_ replacement: Index, replacingAuthority: Bool = false, recentPreviewAfter: Date? = nil) {
         guard enabled else { return }
         let previous = lock.withLock { index }
-        guard previous?.numberedEpisodeRecords != replacement.numberedEpisodeRecords
+        guard self.recentPreviewAfter != recentPreviewAfter || previous?.numberedEpisodeRecords != replacement.numberedEpisodeRecords
                 || previous?.partialTrakt != replacement.partialTrakt
                 || previous?.traktRecords != replacement.traktRecords
                 || previous?.trackerRanges != replacement.trackerRanges
-                || previous?.displayRecords != replacement.displayRecords
+                || previous?.hasSameDisplay(as: replacement) != true
                 || previous?.observations.count != replacement.observations.count
                 || previous?.animeRanges != replacement.animeRanges else { return }
         lock.withLock { index = replacement }
+        self.recentPreviewAfter = recentPreviewAfter
         if replacingAuthority { authorityRevision &+= 1 }
         revision &+= 1
     }
@@ -246,6 +329,23 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     public func project(_ item: MediaItem) -> MediaItem {
         guard let index = lock.withLock({ index }) else { return item }
         return index.project(item)
+    }
+
+    package func updatingResumes(in cards: [MediaItem], policy: ContinueWatchingPolicy) -> [MediaItem] {
+        guard let index = lock.withLock({ index }) else { return cards }
+        var updated = cards
+        for i in cards.indices {
+            let card = cards[i]
+            if card.kind == .episode {
+                guard let season = card.seasonNumber, let episode = card.episodeNumber,
+                      index.feedEvidence.pausedEpisodes.contains(.init(season: season, episode: episode)) else { continue }
+            }
+            let projected = index.project(card)
+            guard let date = projected.lastPlayedAt, date >= (card.lastPlayedAt ?? .distantPast),
+                  (projected.resumePosition ?? 0) > 0, policy.keeps(projected) else { continue }
+            updated[i] = projected
+        }
+        return updated
     }
 
     package struct AnimeAlias: Sendable {
@@ -278,15 +378,17 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     package struct Index: Sendable {
-        let observations: [TrackerHistoryObservation]
-        let displayRecords: [TrackerHistoryObservation]
+        private(set) var observations: [TrackerHistoryObservation]
+        private(set) var displayRecords: [TrackerHistoryObservation]
         let feedEvidence: TrackerFeedEvidence
         private let byIdentity: [MediaIdentity: [Int]]
+        private let episodeParents: [[MediaIdentity]]
         private let seriesCounts: [MediaIdentity: [Int]]
         private let mappedOriginals: IndexSet
         let numberedEpisodeRecords: IndexSet
         let traktRecords: IndexSet
         let partialTrakt: Bool
+        private let watches: WatchPrefix?
         let trackerRanges: [String: Range<Int>]
         let animeRanges: [String: [AnimeRange]]
 
@@ -295,8 +397,18 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             self.init(reads: snapshots.map(Read.complete), animeAliases: animeAliases, animeRanges: animeRanges)
         }
 
-        package init(reads: [Read], animeAliases: [AnimeAlias] = [], animeRanges: [AnimeRange] = []) {
+        package init(reads: [Read], animeAliases: [AnimeAlias] = [], animeRanges: [AnimeRange] = [],
+                     reusing history: TrackerWatchHistory? = nil) {
+            if reads.count == 1, let read = reads.first, read.trackerID == "trakt",
+               animeAliases.isEmpty, animeRanges.isEmpty, let history,
+               let prior = history.lock.withLock({ history.index }), prior.canReuseForTraktPauses(read) {
+                self = prior
+                observations = read.observations
+                displayRecords = observations
+                return
+            }
             partialTrakt = reads.contains { $0.snapshot == nil }
+            watches = reads.count == 1 && animeAliases.isEmpty && animeRanges.isEmpty ? reads.first?.watches : nil
             var records: [TrackerHistoryObservation] = []
             var numbered = IndexSet()
             var trakt = IndexSet()
@@ -342,21 +454,47 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             var lookup: [MediaIdentity: [Int]] = [:]
             var counts: [MediaIdentity: [Int]] = [:]
             var evidence = TrackerFeedEvidence()
+            var episodeParents: [[MediaIdentity]] = []
+            episodeParents.reserveCapacity(displayRecords.count)
             for (i, record) in records.enumerated() {
                 if record.kind == .series, case .animeList = record.fact {
                     for id in record.identities { counts[id, default: []].append(i) }
                 }
-                let series = record.seriesIdentities
-                evidence.add(record, parents: series)
+                let series = evidence.add(record)
+                episodeParents.append(series)
                 let parents = i < absoluteStart ? series : []
                 for id in Set((record.verifiedEpisodeIdentities ?? record.identities) + parents) {
                     lookup[id, default: []].append(i)
                 }
             }
-            for range in animeRanges { evidence.add(range.hint, parents: range.hint.seriesIdentities) }
+            for range in animeRanges { episodeParents.append(evidence.add(range.hint)) }
+            self.episodeParents = episodeParents
             feedEvidence = evidence
             byIdentity = lookup
             seriesCounts = counts
+        }
+
+        fileprivate func hasSameDisplay(as other: Index) -> Bool {
+            if let watches, watches === other.watches {
+                return displayRecords.dropFirst(watches.count).elementsEqual(other.displayRecords.dropFirst(watches.count))
+            }
+            return displayRecords == other.displayRecords
+        }
+
+        private func canReuseForTraktPauses(_ read: Read) -> Bool {
+            let rows = read.observations
+            guard partialTrakt == (read.snapshot == nil), rows.count == observations.count,
+                  trackerRanges["trakt"] == rows.indices, animeRanges.isEmpty else { return false }
+            // Progress and timestamps don't participate in the lookup or feed membership.
+            let start = watches === read.watches ? watches?.count ?? 0 : 0
+            for i in start..<rows.count where observations[i] != rows[i] {
+                let old = observations[i], new = rows[i]
+                guard case .pausedPercentage = old.fact, case .pausedPercentage = new.fact,
+                      old.kind == new.kind, old.season == new.season, old.episode == new.episode,
+                      old.identities == new.identities,
+                      old.verifiedEpisodeIdentities == new.verifiedEpisodeIdentities else { return false }
+            }
+            return true
         }
 
         func episodeProgress(for series: MediaItem) -> EpisodeProgress? {
@@ -376,6 +514,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     hasRanges = true
                 }
             }
+            var matches = SeriesMatches(ids: ids)
             for i in indices {
                 // Simkl aliases can number the same play differently. Only the full
                 // roster establishes which order applies.
@@ -391,7 +530,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     continue
                 }
                 guard record.kind == .episode, let season = record.season, let episode = record.episode,
-                      !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities) else { continue }
+                      matches.accepts(episodeParents[i]) else { continue }
                 guard !mappedOriginals.contains(i), !record.recordID.hasPrefix("anime/") else { return nil }
                 let key = Position(season: season, episode: episode)
                 switch record.fact {
@@ -453,6 +592,19 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 result[tracker, default: []].append(observations[index])
             }
             return result
+        }
+
+        private struct SeriesMatches {
+            let ids: [MediaIdentity]
+            var results: [[MediaIdentity]: Bool] = [:]
+
+            mutating func accepts(_ parents: [MediaIdentity]) -> Bool {
+                if let result = results[parents] { return result }
+                let result = !Set(ids).isDisjoint(with: parents)
+                    && !MediaItemIdentity.externalIdentitiesConflict(ids, parents)
+                results[parents] = result
+                return result
+            }
         }
 
         func project(_ original: MediaItem, onWatch: ((Int?) -> Void)? = nil) -> MediaItem {
@@ -525,6 +677,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     }
                 }
             }
+            var matches = SeriesMatches(ids: ids)
             for i in candidates {
                 let record = displayRecords[i]
                 if mappedOriginals.contains(i), tmdb != nil {
@@ -535,12 +688,10 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     // episode order.
                     guard item.episodeOrdering == nil || item.episodeOrdering == .tmdb,
                           let tmdb = item.providerIDs.providerID(item.kind == .series ? .tmdb : .seriesTmdb),
-                          record.seriesIdentities.contains(.external(source: "tmdb", value: tmdb)) else { continue }
+                          episodeParents[i].contains(.external(source: "tmdb", value: tmdb)) else { continue }
                 }
                 if item.kind == .series, record.kind == .episode {
-                    guard !Set(ids).isDisjoint(with: record.seriesIdentities),
-                          !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities),
-                          case let .watched(date) = record.fact, let s = record.season,
+                    guard case let .watched(date) = record.fact, matches.accepts(episodeParents[i]), let s = record.season,
                           let e = record.episode else { continue }
                     if e < Int.max { watchedEpisodes[s, default: []].insert(e) }
                     if let date { item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, date) }

@@ -34,14 +34,8 @@ extension MacSession {
     func widgetInput(in root: MacLibrary, scope: String) -> HomeWidgetPublisher.Input {
         let visibility = root.home.visibility
         let model = root.upcoming
-        var upcoming: [UpcomingRelease]?
-        if visibility.isGlobalRowEnabled(.upcoming), let confirmed = model.confirmedReleases, !model.isLoading,
-           model.scopeKey == root.releaseScope {
-            let episodes = visibility.isGlobalRowEnabled(.continueWatching) ? root.continuing : []
-            upcoming = UpcomingHomeReleases(model.excludingDroppedShows(confirmed), hiddenTitles: model.hiddenTitles,
-                                            continuingEpisodes: episodes)
-                .releases(including: visibility.upcomingCategories(for: .global(.upcoming)))
-        }
+        let upcoming = model.scopeKey == root.releaseScope
+            ? model.confirmedHomeReleases(visibility: visibility, continuing: root.continuing) : nil
         let dropped = DroppedShowsModel.shared
         let watching = root.feeds.confirmedWatching(in: root).map { items in
             dropped.hasDroppedShows ? items.filter { !dropped.isDropped($0) } : items

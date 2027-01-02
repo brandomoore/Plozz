@@ -683,6 +683,15 @@ public actor CloudConfigSyncService {
             && accountGeneration == activationAccountGeneration
     }
 
+    package func hasRestoredProfile(_ id: String) -> Bool {
+        let key = SyncRecordKey(kind: .profile, id: id).recordName
+        guard config.isEnabled(), verifiedAccountIdentity != nil,
+              let entry = channels[0].ledger.entries[key], !entry.pendingDelete,
+              let data = entry.syncedValue, let profile = CanonicalJSON.decode(ProfileSyncDTO.self, from: data)
+        else { return false }
+        return profile.id == id && profile.isAwaitingSetup != true
+    }
+
     public func deactivate() {
         guard isActive || engine != nil else { return }
         isActive = false

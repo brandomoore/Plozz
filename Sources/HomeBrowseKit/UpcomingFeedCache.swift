@@ -3,6 +3,24 @@ import CoreNetworking
 import CryptoKit
 import Foundation
 
+enum UpcomingAccessLoss: Error {
+    case accounts(Set<String>)
+    case tracker
+
+    func retaining(_ releases: [UpcomingRelease]) -> [UpcomingRelease] {
+        releases.compactMap { release in
+            switch self {
+            case .accounts(let ids):
+                return ids.isDisjoint(with: release.item.allSourceAccountIDs) ? release : nil
+            case .tracker:
+                var release = release
+                release.interests.remove(.watching)
+                return release.interests.isEmpty ? nil : release
+            }
+        }
+    }
+}
+
 public actor UpcomingFeedCache {
     public static let shared = UpcomingFeedCache(
         directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -38,6 +56,17 @@ public actor UpcomingFeedCache {
             PlozzLog.networking.error("Upcoming cache could not be read; refreshing releases")
             return nil
         }
+    }
+
+    func removeDeniedReleases(_ loss: UpcomingAccessLoss, scope: String, namespace: String?) -> Snapshot? {
+        guard var cached = load(scope: scope, namespace: namespace) else { return nil }
+        let retained = loss.retaining(cached.releases)
+        guard retained != cached.releases else { return cached }
+        cached.releases = retained
+        cached.failedSourceCount = max(1, cached.failedSourceCount)
+        save(releases: retained, failedSourceCount: cached.failedSourceCount,
+             scope: scope, namespace: namespace, savedAt: cached.savedAt)
+        return cached
     }
 
     public func save(

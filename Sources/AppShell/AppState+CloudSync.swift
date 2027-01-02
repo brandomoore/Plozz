@@ -510,18 +510,10 @@ extension AppState {
 
     public func restoreInitialICloudSetup() {
         initialSetupRestoration.start(operation: { [weak self] in
-            guard let self, SyncSetupFeatureFlag().allowsAutomaticSync,
-                  let config = self.cloudSync else { return false }
-            let report = self.initialSetupRestoration.activityReporter()
-            let fetched = await config.activate(initialSetupOnly: true, onInitialSetupActivity: { activity in
-                await report(activity)
-            })
-            guard !Task.isCancelled, SyncSetupFeatureFlag().allowsAutomaticSync else { return false }
-            report(nil)
-            self.providerCredentialSync.reconcile()
-            await self.providerCredentialSync.finishPendingRestoration()
-            return fetched && !Task.isCancelled && SyncSetupFeatureFlag().allowsAutomaticSync
-                && self.providerCredentialSync.isReadyForManualSetup
+            guard let self, let cloudSync else { return false }
+            return await initialSetupRestoration.restoreHousehold(
+                from: cloudSync, credentials: providerCredentialSync, profiles: profilesModel
+            )
         }, onRestored: { [weak self] in
             self?.finishInitialICloudSetup()
         })

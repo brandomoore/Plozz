@@ -99,31 +99,35 @@ final class PlayerUpNextInteractionTests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5), app.debugDescription)
     }
 
-    func testSkippingCreditsKeepsThePreviewAndNextEpisodeCard() {
+    func testUpNextReplacesSkipCreditsUntilDismissed() {
         openPausedPlayer(arguments: ["--up-next-with-preview"])
         let skip = app.buttons["Skip Credits"]
-        XCTAssertTrue(skip.isHittable)
         XCTAssertTrue(app.buttons["player-up-next"].isHittable)
-        XCTAssertFalse(skip.frame.intersects(card.frame))
+        XCTAssertFalse(skip.exists)
+        app.buttons["Dismiss Up Next"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(skip.waitForExistence(timeout: 3))
+        XCTAssertTrue(skip.isHittable)
         skip.tap()
         XCTAssertTrue(skip.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(card.exists)
+        XCTAssertFalse(card.exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Keyboard episode 1"))
             .firstMatch.exists)
-        app.buttons["player-up-next"].tap()
-        XCTAssertTrue(app.staticTexts["rotation-load-count"].wait(for: \.label, toEqual: "Loads 2", timeout: 10))
+        XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
     }
 
     func testCancellingUpNextVersionChoiceReturnsToTheSamePausedEpisode() {
-        openPausedPlayer(arguments: ["--version-choice-fixture", "--nested-player-presentation"])
+        openPausedPlayer(arguments: ["--version-choice-fixture", "--nested-player-presentation", "--up-next-with-preview"])
+        let window = app.windows.firstMatch
+        let playerSize = window.frame.size
         app.buttons["player-up-next"].tap()
         let cancel = app.buttons["version-choice-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        let window = app.windows.firstMatch
         XCTAssertEqual(window.frame.width > window.frame.height, UIDevice.current.userInterfaceIdiom == .pad)
         cancel.tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(window.frame.width, window.frame.height)
+        XCTAssertTrue(window.wait(for: \.frame.size, toEqual: playerSize, timeout: 5))
+        XCTAssertFalse(app.buttons["Skip Credits"].exists)
         XCTAssertEqual(app.staticTexts["gesture-rate"].label, "0.0")
         app.buttons["player-up-next"].tap()
         XCTAssertTrue(app.buttons["version-choice-next-1080"].waitForExistence(timeout: 5))
