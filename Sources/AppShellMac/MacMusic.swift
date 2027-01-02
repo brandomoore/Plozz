@@ -1873,6 +1873,14 @@ struct MacArtwork<Content: View>: View {
         self.content = content
     }
 
+    private static func wasInterrupted(_ error: Error) -> Bool {
+        switch error {
+        case let error as ArtworkNetworkFileLoadError: error.failure == .unavailable
+        case let error as AppError: error == .serverUnreachable
+        default: true
+        }
+    }
+
     var body: some View {
         let library = session.library.flatMap { $0.active ? $0 : nil }
         let awaitingMetadata = retainWhileLoading && candidates.isEmpty && session.preparingMusic
@@ -1899,7 +1907,8 @@ struct MacArtwork<Content: View>: View {
         let retained = resolved.flatMap { prior -> CGImage? in
             guard !current, prior.request.owner == request?.owner, prior.request.blurred == blurred,
                   prior.request.maxPixels == maxPixels, prior.request.prefersLandscape == prefersLandscape,
-                  let previous = prior.reference, request?.candidates.contains(previous) == true else { return nil }
+                  let previous = prior.reference,
+                  request?.candidates.contains(where: previous.isSameArtwork) == true else { return nil }
             if prefersLandscape, let image = prior.image, image.width <= image.height { return nil }
             return prior.image
         }
@@ -1934,26 +1943,32 @@ struct MacArtwork<Content: View>: View {
             if let visible { resolved = (request, visible, reference); return }
             if !retainWhileLoading, retained == nil, resolved != nil { resolved = nil }
             var choice = LandscapeChoice()
-            for candidate in request.candidates {
-                do {
-                    let image = try await library.artwork.image(reference: candidate, maxPixels: maxPixels, library: library,
-                                                                 blurred: request.blurred)
-                    try Task.checkCancellation()
-                    guard session.library === library, library.active else { return }
-                    if request.prefersLandscape, !choice.accepts(image, for: candidate) { continue }
-                    if candidate != request.candidates.first { library.artwork.rememberFallback(candidate, in: request.candidates) }
-                    resolved = (request, image, candidate)
-                    return
-                } catch is CancellationError {
-                    return
-                } catch {
-                    guard !Task.isCancelled, session.library === library, library.active else { return }
-                    PlozzLog.networking.error("Mac artwork unavailable.")
-                    if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted {
-                        resolved = (request, nil, nil)
+            for attempt in 1...ArtworkResolveRetry.maxAttempts {
+                var interrupted = false
+                for candidate in request.candidates {
+                    do {
+                        let image = try await library.artwork.image(reference: candidate, maxPixels: maxPixels, library: library,
+                                                                     blurred: request.blurred)
+                        try Task.checkCancellation()
+                        guard session.library === library, library.active else { return }
+                        if request.prefersLandscape, !choice.accepts(image, for: candidate) { continue }
+                        if candidate != request.candidates.first { library.artwork.rememberFallback(candidate, in: request.candidates) }
+                        resolved = (request, image, candidate)
                         return
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        guard !Task.isCancelled, session.library === library, library.active else { return }
+                        PlozzLog.networking.error("Mac artwork unavailable.")
+                        if (error as? AppError) == .unauthorized || (error as? AppError) == .accessRestricted {
+                            resolved = (request, nil, nil)
+                            return
+                        }
+                        if Self.wasInterrupted(error) { interrupted = true }
                     }
                 }
+                guard interrupted, choice.poster == nil, attempt < ArtworkResolveRetry.maxAttempts else { break }
+                do { try await ArtworkResolveRetry.pause() } catch { return }
             }
             if let poster = choice.poster, poster.reference != request.candidates.first {
                 library.artwork.rememberFallback(poster.reference, in: request.candidates)

@@ -87,7 +87,8 @@ extension MacLibrary {
             }
             guard await current() else { throw CancellationError() }
             var result = try await UpcomingFeedLoader.load(
-                accounts: historyAccounts, watchlist: saved, regionCode: region,
+                accounts: historyAccounts, watchlist: saved,
+                aliases: await self.universal?.mediaAliasLedger.activeSnapshot ?? .empty, regionCode: region,
                 interval: UpcomingFeedLoader.window(),
                 requestedTitles: {
                     guard let requests else { return [] }
@@ -280,9 +281,12 @@ struct MacUpcomingLink: View {
         }
         .modifier(MacBrowseCardInteraction())
         .contextMenu {
-            Button("Hide title", systemImage: "eye.slash") {
+            RemoveFromUpcomingButton {
                 guard library.active, library.upcoming.scopeKey == library.releaseScope else { return }
                 library.upcoming.hide(release)
+            }
+            DropShowMenuButton(item: release.item, model: library.upcoming.droppedShows) {
+                library.active && library.upcoming.scopeKey == library.releaseScope
             }
         }
     }

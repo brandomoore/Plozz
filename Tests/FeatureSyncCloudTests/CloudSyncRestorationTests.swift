@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 import CoreModels
 @testable import FeatureSyncCloud
@@ -40,6 +41,48 @@ final class CloudSyncRestorationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(second.first).hasSamePersistedState(as: expected))
     }
 
+    func testFirstFetchDoesNotStagePreviouslyLocalNavigationOverAnotherDevice() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("primary.json")
+        let layout = SyncRecordKey(kind: .setting, id: "viewer", subkey: "layout", deviceFamily: "tv").recordName
+        let style = SyncRecordKey(kind: .setting, id: "viewer", subkey: "style", deviceFamily: "tv").recordName
+        let title = SyncRecordKey(kind: .setting, id: "viewer", subkey: "watchlistName", deviceFamily: "tv").recordName
+        var baseline = SyncLedger()
+        _ = baseline.applyFetched(saved: [
+            .init(recordName: style, value: Data([1]), editedAt: 1, systemFields: Data())
+        ], deleted: [], now: 1)
+        try JSONEncoder().encode(PrimaryState(ledger: baseline)).write(to: file)
+        var config = configuration(file)
+        config.isEnabled = { true }
+        let local = OSAllocatedUnfairLock(initialState: [layout: Data([2]), style: Data([3]), title: Data([5])])
+        config.captureRecords = { _ in local.withLock { $0 } }
+        config.applyRecords = { changes in
+            local.withLock { values in
+                for (key, value) in changes { values[key] = value }
+            }
+        }
+        func stage() async throws -> SyncLedger {
+            let service = CloudConfigSyncService(config)
+            let admitted = await service.confirmAccountIdentity("account", reverifyIdentity: { "account" })
+            XCTAssertTrue(admitted)
+            let staged = await service.stageLocalChangesBeforeFetch()
+            XCTAssertTrue(staged)
+            let ledgers = try await service.restoredLedgers()
+            return try XCTUnwrap(ledgers.first)
+        }
+        var result = try await stage()
+        XCTAssertEqual(local.withLock { $0[style] }, Data([1]))
+        XCTAssertNil(result.entries[title])
+        let remote = SyncRemoteRecord(recordName: layout, value: Data([4]), editedAt: 2, systemFields: Data())
+        XCTAssertEqual(result.applyFetched(saved: [remote], deleted: [], now: 3)[layout], .some(remote.value))
+        local.withLock { $0[style] = Data([6]) }
+        let restarted = try await stage()
+        XCTAssertEqual(restarted.entries[style]?.localValue, Data([6]))
+        XCTAssertTrue(restarted.entries[style]?.dirty == true)
+    }
+
     func testRestoresEveryChannelIncludingLegacyWrappedLedger() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -59,6 +102,95 @@ final class CloudSyncRestorationTests: XCTestCase {
         guard restored.count == 2 else { return }
         XCTAssertTrue(restored[0].hasSamePersistedState(as: expectedPrimary))
         XCTAssertTrue(restored[1].hasSamePersistedState(as: expectedSecondary))
+    }
+
+    func testRestoredLedgersAreWrittenOnlyOnceTheyChange() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let primaryFile = folder.appendingPathComponent("primary.json")
+        let mediaFile = folder.appendingPathComponent("media.json")
+        let liveFile = folder.appendingPathComponent("live.json")
+        var media = SyncLedger()
+        _ = media.applyFetched(saved: [.init(recordName: "item", value: Data("saved".utf8),
+                                             editedAt: 1, systemFields: Data())], deleted: [], now: 1)
+        try JSONEncoder().encode(PrimaryState(ledger: ledger("primary"))).write(to: primaryFile)
+        try JSONEncoder().encode(media).write(to: mediaFile)
+        try CloudSyncSealedLedger.save(ledger("live"), to: liveFile)
+        var config = configuration(primaryFile)
+        config.isEnabled = { true }
+        func service() -> CloudConfigSyncService {
+            CloudConfigSyncService(config, channels: [
+                .init(schema: .mediaStateV1, stateFileURL: mediaFile,
+                      captureRecords: { _ in ["item": Data("edited".utf8)] }, applyRecords: { _ in }),
+                .init(schema: .liveTVStateV1, stateFileURL: liveFile,
+                      captureRecords: { $0 }, applyRecords: { _ in })
+            ])
+        }
+
+        let first = service()
+        _ = try await first.restoredLedgers()
+        for file in [primaryFile, mediaFile, liveFile] { try FileManager.default.removeItem(at: file) }
+        let persisted = await first.persist()
+        XCTAssertTrue(persisted)
+        for file in [primaryFile, mediaFile, liveFile] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent)
+        }
+
+        let admitted = await first.confirmAccountIdentity("account", reverifyIdentity: { "account" })
+        XCTAssertTrue(admitted)
+        let staged = await first.stageLocalChangesBeforeFetch()
+        XCTAssertTrue(staged)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: primaryFile.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: liveFile.path))
+        let relaunched = try await service().restoredLedgers()
+        XCTAssertEqual(relaunched[1].entries["item"]?.localValue, Data("edited".utf8))
+    }
+
+    func testRestoreStillWritesAfterFilteringRecordsOrLosingAChannel() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("primary.json")
+        let retired = SyncRecordKey(kind: .setting, id: "p1", subkey: NightShiftSettingsStore.storageKey).recordName
+        var before = ledger("kept")
+        _ = before.reconcileLocal(desired: ["kept": Data("kept".utf8), retired: Data([1])], now: 2)
+        try JSONEncoder().encode(PrimaryState(ledger: before)).write(to: file)
+        let filtering = CloudConfigSyncService(configuration(file))
+        let filtered = await filtering.persist()
+        XCTAssertTrue(filtered)
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains(retired))
+
+        let missingChannel = CloudConfigSyncService(configuration(file), channels: [
+            .init(schema: .liveTVStateV1, stateFileURL: folder.appendingPathComponent("live.json"),
+                  captureRecords: { $0 }, applyRecords: { _ in })
+        ])
+        _ = try await missingChannel.restoredLedgers()
+        try FileManager.default.removeItem(at: file)
+        let persisted = await missingChannel.persist()
+        XCTAssertTrue(persisted)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "The cleared engine state must be saved.")
+    }
+
+    func testRestoredLedgerIsReplacedWhenItsAuthorityChanges() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mediaFile = folder.appendingPathComponent("media.json")
+        try JSONEncoder().encode(ledger("old-account")).write(to: mediaFile)
+        let authority = OSAllocatedUnfairLock(initialState: "old")
+        let service = CloudConfigSyncService(configuration(folder.appendingPathComponent("primary.json")), channels: [
+            .init(schema: .mediaStateV1, stateFileURL: mediaFile,
+                  captureRecords: { $0 }, applyRecords: { _ in },
+                  captureSnapshot: { $0.records }, snapshotAuthority: { authority.withLock { $0 } })
+        ])
+        let restored = try await service.restoredLedgers()
+        XCTAssertNotNil(restored[1].entries["old-account"])
+        authority.withLock { $0 = "new" }
+        let continued = await service.persist()
+        XCTAssertFalse(continued)
+        let saved = try JSONDecoder().decode(SyncLedger.self, from: Data(contentsOf: mediaFile))
+        XCTAssertTrue(saved.entries.isEmpty)
     }
 
     func testUpgradeDropsLegacyCircadianRecordsWithoutUploadingOrDeletingThem() async throws {

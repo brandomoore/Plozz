@@ -29,6 +29,8 @@ private struct MediaPersonSourceNavigatorKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    @Entry package var removeFromUpcoming: (@MainActor (MediaItem) -> Void)?
+
     var mediaItemActionHandler: (any MediaItemActionHandling)? {
         get { self[MediaItemActionHandlerKey.self] }
         set { self[MediaItemActionHandlerKey.self] = newValue }
@@ -241,6 +243,7 @@ public struct MediaItemContextMenu: ViewModifier {
     private let onNativePresentationChanged: ((Bool) -> Void)?
     @Environment(\.mediaItemActionHandler) private var handler
     @Environment(\.mediaItemActionContext) private var context
+    @Environment(\.removeFromUpcoming) private var removeFromUpcoming
     @Environment(\.mediaItemNavigator) private var navigator
     #if os(tvOS)
     @Environment(\.plozzStagedPosterShelf) private var stagedShelf
@@ -276,7 +279,7 @@ public struct MediaItemContextMenu: ViewModifier {
     @ViewBuilder
     private func resolvedMenu(content: Content) -> some View {
         let actions = availableActions()
-        if !actions.isEmpty {
+        if !actions.isEmpty || removeFromUpcoming != nil {
             #if os(tvOS)
             if nativeControl {
                 content
@@ -313,8 +316,13 @@ public struct MediaItemContextMenu: ViewModifier {
             WetrakrWatchlistLink(url: url)
         }
         #endif
-        if !setApart.isEmpty {
-            Section { menuButtons(for: setApart) }
+        if !setApart.isEmpty || removeFromUpcoming != nil {
+            Section {
+                if let removeFromUpcoming {
+                    RemoveFromUpcomingButton { removeFromUpcoming(item) }
+                }
+                menuButtons(for: setApart)
+            }
         }
     }
 

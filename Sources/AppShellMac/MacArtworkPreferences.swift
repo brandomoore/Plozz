@@ -51,7 +51,7 @@ struct MacArtworkPreferences: View {
 
 extension MacMetadataRuntime {
     func mayEnrich(_ item: MediaItem, in session: MacSession) -> Bool {
-        item.locallyValidatedPlayableSource && mayResolveArtwork(item, in: session)
+        item.locallyValidatedPlayableSource && !item.providerIDs.isEmpty && mayResolveArtwork(item, in: session)
     }
 
     fileprivate func mayResolveArtwork(_ item: MediaItem, in session: MacSession) -> Bool {
@@ -63,7 +63,7 @@ extension MacMetadataRuntime {
             guard root.source(account)?.active == true,
                   root.discoveryScope.allows(accountID: account, libraryID: item.libraryID) else { return false }
         }
-        if item.locallyValidatedPlayableSource { return item.sourceAccountID != nil && !item.providerIDs.isEmpty }
+        if item.locallyValidatedPlayableSource { return item.sourceAccountID != nil }
 
         guard item.watchlistAliasID != nil, item.isNotInLibraryDiscovery, root.universal != nil,
               item.kind == .movie || item.kind == .series else { return false }
@@ -74,9 +74,9 @@ extension MacMetadataRuntime {
                        session: MacSession, area: ArtworkArea? = nil, prefersPortraitHero: Bool = false) async -> URL? {
         guard item.supportsExternalArtworkLookup, let root = session.library,
               let owner = root.source(item.sourceAccountID) else { return nil }
-        let revision = credentialRevision
+        let revision = lookupRevision
         func authorized() -> Bool {
-            guard !Task.isCancelled, revision == credentialRevision, session.library === root,
+            guard !Task.isCancelled, revision == lookupRevision, session.library === root,
                   root.source(item.sourceAccountID) === owner, mayResolveArtwork(item, in: session),
                   owner.authorized else { return false }
             if item.locallyValidatedPlayableSource { return true }
@@ -98,11 +98,28 @@ extension MacMetadataRuntime {
         return authorized() && providers.settings.artworkPolicyIdentity == policy ? url : nil
     }
 
-    func enrich(_ item: MediaItem, owner: MacLibrary, session: MacSession, language: String) async -> MediaItem {
+    func schedule(for series: MediaItem, in session: MacSession) async -> SeriesScheduleRecord? {
+        guard series.kind == .series, mayEnrich(series, in: session) else { return nil }
+        let record = await schedules.refresh(MetadataQuery(series).seriesScoped, tier: .foregroundFill)
+        return !Task.isCancelled && mayEnrich(series, in: session) ? record : nil
+    }
+
+    func enrich(_ item: MediaItem, owner: MacLibrary, session: MacSession, language: String,
+                onText: @escaping (MediaItem) -> Void = { _ in },
+                onCredits: @escaping (MediaItem) -> Void = { _ in }) async -> MediaItem {
         guard owner.authorized, session.library?.source(owner.account.id) === owner, owner.viewer === session.viewer,
               !session.switchingProfile, !OfflineMode.shared.isEnabled, !item.isPersonalVideo,
               item.locallyValidatedPlayableSource, owner.account.id == item.sourceAccountID else { return item }
         var result = item
+        let policy = providers.settings
+        let revision = lookupRevision
+        let isCurrent = {
+            !Task.isCancelled && session.library?.source(owner.account.id) === owner
+                && revision == self.lookupRevision && self.providers.settings == policy
+                && self.mayEnrich(item, in: session) && owner.authorized
+        }
+        async let credits = credits(for: item, language: language, isCurrent: isCurrent, show: onCredits)
+        async let facts = facts(for: item, language: language, isCurrent: isCurrent, show: onText)
         if !item.usesProviderRatings, let server = owner.provider as? any ServerRatingsProviding {
             do {
                 if let scores = try await server.serverRatings(for: item) {
@@ -117,18 +134,30 @@ extension MacMetadataRuntime {
         }
         guard !Task.isCancelled, mayEnrich(item, in: session), owner.authorized,
               session.library?.source(owner.account.id) === owner else { return result }
-        let policy = providers.settings
-        let revision = credentialRevision
-        async let enrichment = details.resolve(item, language: language)
         if !result.usesProviderRatings {
             let external = await ratingProvider(for: owner).ratings(for: item)
             result.ratings = item.ratings.mergedWithAuthoritative(external)
         }
-        let metadata = await enrichment
-        guard !Task.isCancelled, session.library?.source(owner.account.id) === owner,
-              revision == credentialRevision, providers.settings == policy,
-              mayEnrich(item, in: session), owner.authorized else { return item }
+        let people = await credits, metadata = await facts
+        guard isCurrent() else { return item }
+        result = DetailMetadataResolver.applying(people, to: result)
         return DetailMetadataResolver.applying(metadata, to: result, refreshExternalText: true)
+    }
+
+    private func credits(for item: MediaItem, language: String, isCurrent: () -> Bool,
+                         show: (MediaItem) -> Void) async -> MetadataEnrichment {
+        guard isCurrent() else { show(item); return MetadataEnrichment() }
+        let credits = await details.credits(for: item, language: language)
+        if isCurrent() { show(DetailMetadataResolver.applying(credits, to: item)) }
+        return credits
+    }
+
+    private func facts(for item: MediaItem, language: String, isCurrent: () -> Bool,
+                       show: (MediaItem) -> Void) async -> MetadataEnrichment {
+        guard isCurrent() else { return MetadataEnrichment() }
+        let facts = await details.facts(for: item, language: language)
+        if isCurrent() { show(DetailMetadataResolver.applying(facts, to: item, refreshExternalText: true)) }
+        return facts
     }
 
 }
@@ -199,7 +228,7 @@ struct MacHeroSeed {
         owner = source.artwork.id
         preference = root.cards.artwork.preference(in: .home)
         policy = session.metadata.providers.settings.artworkPolicyIdentity
-        revision = session.metadata.credentialRevision
+        revision = session.metadata.lookupRevision
         artworkRevision = root.artwork.refreshed.revision(for: subject)
         self.locale = locale
         guard image(for: item, session: session, locale: locale) != nil else { return nil }
@@ -214,7 +243,7 @@ struct MacHeroSeed {
               root.cards.artwork.preference(in: .details) == preference,
               root.cards.artwork.preference(in: .home) == preference,
               session.metadata.providers.settings.artworkPolicyIdentity == policy,
-              session.metadata.credentialRevision == revision, !session.spoilers.shouldHideThumbnail(for: item)
+              session.metadata.lookupRevision == revision, !session.spoilers.shouldHideThumbnail(for: item)
         else { return nil }
         if item.locallyValidatedPlayableSource {
             guard libraryID == nil || item.libraryID == nil || libraryID == item.libraryID,
@@ -262,7 +291,7 @@ struct MacArtworkLookup: Equatable {
               runtime.mayResolveArtwork(item, in: session) else { return nil }
         return Self(item: item.stablePresentationID, account: item.sourceAccountID, owner: session.library?.contextID,
                     placements: placements, prefersPortraitHero: prefersPortraitHero, policy: runtime.providers.settings,
-                    revision: runtime.credentialRevision, locale: locale.identifier, area: area,
+                    revision: runtime.lookupRevision, locale: locale.identifier, area: area,
                     identifiers: item.providerIDs, title: item.title, year: item.productionYear, kind: item.kind,
                     seriesID: item.seriesID, parentTitle: item.parentTitle)
     }

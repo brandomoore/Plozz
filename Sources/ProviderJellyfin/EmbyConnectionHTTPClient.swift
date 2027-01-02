@@ -31,8 +31,9 @@ struct EmbyConnectionHTTPClient: HTTPClient {
 
     private func authorized(_ request: Endpoint) async throws -> Endpoint {
         var request = request
-        if request.headers["Authorization"] != nil {
-            request.headers["Authorization"] = device.authorizationHeaderValue(token: try await token.resolve())
+        if let header = request.headers["Authorization"] {
+            request.headers["Authorization"] = device.authorizationHeaderValue(
+                token: try await token.resolve(), namesClient: header.contains("Client="))
         }
         return request
     }

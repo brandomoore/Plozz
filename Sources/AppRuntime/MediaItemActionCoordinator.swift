@@ -217,6 +217,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             supportsMetadataRefresh: !isExternalDiscovery && refreshTarget(item, sources: sources) != nil,
             downloadState: isExternalDiscovery ? nil : downloadState(item),
             isDropped: droppedShows?.isDropped(item),
+            trackerHistory: history,
             context: context
         )
         guard trackerOnly else { return actions }
@@ -290,7 +291,8 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         case .removeFromContinueWatching:
             performRemoveFromContinueWatching(on: item)
         case .dropShow, .undropShow:
-            guard droppedShows?.setDropped(action == .dropShow, for: item) != nil else { return }
+            guard actions(for: item, context: context).contains(action),
+                  droppedShows?.setDropped(action == .dropShow, for: item) != nil else { return }
             makeActionConfirmation()()
         case .startDownload, .pauseDownload, .resumeDownload, .removeDownload:
             performDownloadAction(action, item)

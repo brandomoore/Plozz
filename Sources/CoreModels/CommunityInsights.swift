@@ -1,21 +1,66 @@
 import Foundation
 import OSLog
-#if os(iOS)
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
 
 @MainActor
 public final class CommunityInsights {
-    public enum Metric: String, CaseIterable, Sendable {
+    public enum Metric: String, CaseIterable, Codable, Sendable {
+        case open
         case video, music, downloads, live, trackers, dual, direct, transcode, hevc, h264
         case plex, jellyfin, emby, silo, subsonic, mediaShare, iptv
         case smb, webDAV, nfs, sftp, ftp
     }
 
-    struct Batch: Codable {
-        let week: Int
+    private struct Period: Codable {
+        var start: Int
+        var seen: Set<String> = []
+        var sent: Set<String> = []
+
+        var unsent: [String] { seen.subtracting(sent).sorted() }
+
+        mutating func roll(to current: Int) {
+            if start != current { self = Period(start: current) }
+        }
+
+        mutating func markSent(_ other: Period) {
+            if start == other.start { sent.formUnion(other.seen) }
+        }
+    }
+
+    private struct Ledger: Codable {
         let platform: String
-        var counts: [String: Int]
+        var week: Period
+        var month: Period
+    }
+
+    public struct Profile {
+        let defaults: UserDefaults
+        let namespace: String?
+        let downloads: [CommunityInsightsSetting]
+
+        public init(defaults: UserDefaults, namespace: String?, downloads: [CommunityInsightsSetting] = []) {
+            self.defaults = defaults
+            self.namespace = namespace
+            self.downloads = downloads
+        }
+    }
+
+    struct Report: Codable, Equatable {
+        let platform: String
+        let week: Int
+        let weekly: [String]
+        let month: Int
+        let monthly: [String]
+    }
+
+    enum DeliveryOutcome: Sendable {
+        case succeeded
+        case retryableFailure
+        case uncertain
     }
 
     public static let shared = CommunityInsights(
@@ -25,16 +70,32 @@ public final class CommunityInsights {
     )
     private let defaults: UserDefaults
     private let ready: Bool
-    private let deliver: (Data) -> URLSessionDataTask?
-    private static let key = "community.weekly"
+    private let deliver: (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
+    private let observeLifecycle: Bool
+    private static let key = "community.active"
+    private static let legacyKey = "community.weekly"
+    private var activeProfile: (() -> Profile?)?
     private var upload: URLSessionDataTask?
+    private var inFlight = false
+    private var observers: [NSObjectProtocol] = []
     private var active = false
 
     public func setActive(_ enabled: Bool) {
-        active = enabled
-        if !enabled {
+        if enabled {
+            guard !active else { return }
+            active = true
+            if observeLifecycle {
+                installObservers()
+                enterForeground()
+            } else {
+                flush()
+            }
+        } else {
+            active = false
+            removeObservers()
             upload?.cancel()
             upload = nil
+            inFlight = false
         }
     }
 
@@ -43,39 +104,113 @@ public final class CommunityInsights {
         return CrashReportingSettingsStore(defaults: defaults).load().authorizesSharing
     }
 
-    init(defaults: UserDefaults, ready: Bool, deliver: @escaping (Data) -> URLSessionDataTask?) {
+    init(
+        defaults: UserDefaults,
+        ready: Bool,
+        observeLifecycle: Bool = true,
+        deliver: @escaping (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
+    ) {
         self.defaults = defaults
         self.ready = ready
+        self.observeLifecycle = observeLifecycle
         self.deliver = deliver
     }
 
-    private var platform: String {
-        #if os(macOS)
-        "mac"
-        #elseif os(tvOS)
-        "tv"
-        #elseif os(iOS)
-        UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
-        #else
-        "unsupported"
+    private func installObservers() {
+        let center = NotificationCenter.default
+        #if canImport(UIKit)
+        let foreground = UIApplication.didBecomeActiveNotification
+        let background = UIApplication.didEnterBackgroundNotification
+        #elseif canImport(AppKit)
+        let foreground = NSApplication.didBecomeActiveNotification
+        let background = NSApplication.willResignActiveNotification
+        #endif
+        #if canImport(UIKit) || canImport(AppKit)
+        observers = [
+            center.addObserver(forName: foreground, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.enterForeground() }
+            },
+            center.addObserver(forName: background, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.leave() }
+            },
+        ]
         #endif
     }
 
-    private var pending: Batch? {
-        guard authorized, let data = defaults.data(forKey: Self.key),
-              let batch = try? JSONDecoder().decode(Batch.self, from: data),
-              batch.platform == platform,
-              batch.counts.allSatisfy({ Metric(rawValue: $0.key) != nil && (1...20).contains($0.value) })
-        else { return nil }
-        return batch
+    private func enterForeground() {
+        flush()
+        #if canImport(UIKit)
+        guard UIApplication.shared.applicationState != .background else { return }
+        #endif
+        if !inFlight { open() }
+    }
+
+    private func removeObservers() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
+    }
+
+    static var device: CommunityInsightsSetting.Devices {
+        #if os(macOS)
+        .mac
+        #elseif os(tvOS)
+        .tv
+        #elseif os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone
+        #else
+        []
+        #endif
+    }
+
+    private var platform: String {
+        switch Self.device {
+        case .mac: "mac"
+        case .tv: "tv"
+        case .tablet: "ipad"
+        case .phone: "iphone"
+        default: "unsupported"
+        }
+    }
+
+    private func stored(now: Date) -> Ledger? {
+        guard authorized else { return nil }
+        if let data = defaults.data(forKey: Self.key) {
+            guard let ledger = try? JSONDecoder().decode(Ledger.self, from: data),
+                  ledger.platform == platform else { return nil }
+            return ledger
+        }
+        return migratedFromUseCounts(now: now)
+    }
+
+    private func migratedFromUseCounts(now: Date) -> Ledger? {
+        struct Legacy: Decodable {
+            let week: Int
+            let platform: String
+            let counts: [String: Int]
+            let sent: [String: Int]?
+            let announced: Bool?
+        }
+        guard let data = defaults.data(forKey: Self.legacyKey),
+              let legacy = try? JSONDecoder().decode(Legacy.self, from: data),
+              legacy.platform == platform else { return nil }
+        var week = Period(start: legacy.week)
+        week.seen = Set(legacy.counts.keys).union([Metric.open.rawValue])
+        week.sent = Set((legacy.sent ?? [:]).keys)
+        if legacy.announced == true { week.sent.insert(Metric.open.rawValue) }
+        return Ledger(platform: platform, week: week, month: Period(start: Self.month(of: now)))
     }
 
     public var preview: String? {
-        guard let batch = pending else { return nil }
+        guard let ledger = stored(now: Date()) else { return nil }
+        let report = Report(
+            platform: ledger.platform,
+            week: ledger.week.start, weekly: ledger.week.seen.sorted(),
+            month: ledger.month.start, monthly: ledger.month.seen.sorted()
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
-            return String(decoding: try encoder.encode(batch), as: UTF8.self)
+            return String(decoding: try encoder.encode(report), as: UTF8.self)
         } catch {
             Logger().error("Community Insights preview encoding failed")
             return nil
@@ -84,33 +219,123 @@ public final class CommunityInsights {
 
     public func revoke() {
         setActive(false)
-        defaults.removeObject(forKey: Self.key)
+        Self.clear(defaults)
+    }
+
+    private static func clear(_ defaults: UserDefaults) {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: legacyKey)
     }
 
     static func revoke(in defaults: UserDefaults) {
         if defaults === UserDefaults.standard { shared.revoke() }
-        else { defaults.removeObject(forKey: key) }
+        else { clear(defaults) }
+    }
+
+    private static func week(of date: Date) -> Int {
+        Int(floor((date.timeIntervalSince1970 - 345600) / 604800))
+    }
+
+    private static func month(of date: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        return (parts.year ?? 0) * 12 + (parts.month ?? 1) - 1
+    }
+
+    /// The active profile's settings are read on leaving Plozz, since opening it can show the profile picker.
+    public func observeSettings(of profile: @escaping () -> Profile?) {
+        activeProfile = profile
+    }
+
+    func open(now: Date = Date()) {
+        record(.open, now: now)
+    }
+
+    func leave(now: Date = Date()) {
+        record(.open, now: now)
+        if authorized, let profile = activeProfile?() {
+            let watchedLiveTV = stored(now: now)?.month.seen.contains(Metric.live.rawValue) == true
+            var iconName: String?
+            #if canImport(UIKit)
+            if observeLifecycle { iconName = UIApplication.shared.alternateIconName }
+            #endif
+            let settings = CommunityInsightsSetting.all(
+                defaults: profile.defaults, namespace: profile.namespace,
+                watchedLiveTV: watchedLiveTV, iconName: iconName
+            ) + profile.downloads
+            let names = settings.filter { $0.devices.contains(Self.device) }.compactMap(\.name)
+            record([], monthly: ["settings"] + names, now: now)
+        }
+        flush(now: now)
     }
 
     public func record(_ metric: Metric, now: Date = Date()) {
+        record([Metric.open.rawValue, metric.rawValue], now: now)
+    }
+
+    private func record(_ names: [String], monthly: [String] = [], now: Date) {
         guard authorized else { return }
-        let week = Int(floor((now.timeIntervalSince1970 - 345600) / 604800))
-        var batch = pending ?? Batch(week: week, platform: platform, counts: [:])
-        guard batch.week <= week else { return }
-        let previous = batch
-        if batch.week != week { batch = Batch(week: week, platform: platform, counts: [:]) }
-        batch.counts[metric.rawValue] = min(20, batch.counts[metric.rawValue, default: 0] + 1)
+        let week = Self.week(of: now)
+        let month = Self.month(of: now)
+        let previous = stored(now: now)
+        var ledger = previous
+            ?? Ledger(platform: platform, week: Period(start: week), month: Period(start: month))
+        guard ledger.week.start <= week, ledger.month.start <= month else { return }
+        ledger.week.roll(to: week)
+        ledger.month.roll(to: month)
+        ledger.week.seen.formUnion(names)
+        ledger.month.seen.formUnion(names + monthly)
+        save(ledger)
+        if let previous, previous.week.start != week || previous.month.start != month {
+            send(previous, now: now)
+        }
+    }
+
+    public func flush(now: Date = Date()) {
+        if let ledger = stored(now: now) { send(ledger, now: now) }
+    }
+
+    private func send(_ ledger: Ledger, now: Date) {
+        guard authorized, !inFlight else { return }
+        let weekly = ledger.week.start >= Self.week(of: now) - 1 ? ledger.week.unsent : []
+        let monthly = ledger.month.start >= Self.month(of: now) - 1 ? ledger.month.unsent : []
+        guard !weekly.isEmpty || !monthly.isEmpty else { return }
+        let data: Data
         do {
-            defaults.set(try JSONEncoder().encode(batch), forKey: Self.key)
-            if previous.week == week - 1 && authorized {
-                upload = deliver(try JSONEncoder().encode(previous))
-            }
+            data = try JSONEncoder().encode(Report(
+                platform: ledger.platform, week: ledger.week.start, weekly: weekly,
+                month: ledger.month.start, monthly: monthly
+            ))
+        } catch {
+            Logger().error("Community Insights encoding failed")
+            return
+        }
+        inFlight = true
+        upload = deliver(data) { [weak self] outcome in
+            guard let self else { return }
+            self.inFlight = false
+            self.upload = nil
+            guard outcome != .retryableFailure, var current = self.stored(now: now) else { return }
+            current.week.markSent(ledger.week)
+            current.month.markSent(ledger.month)
+            self.save(current)
+        }
+    }
+
+    private func save(_ ledger: Ledger) {
+        do {
+            defaults.set(try JSONEncoder().encode(ledger), forKey: Self.key)
+            defaults.removeObject(forKey: Self.legacyKey)
         } catch {
             Logger().error("Community Insights encoding failed")
         }
     }
 
-    private static func submit(_ data: Data) -> URLSessionDataTask? {
+    private static func submit(
+        _ data: Data,
+        completion: @escaping @MainActor (DeliveryOutcome) -> Void
+    ) -> URLSessionDataTask? {
         var request = URLRequest(url: AppLinks.communitySubmission, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -120,11 +345,56 @@ public final class CommunityInsights {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-        let upload = session.dataTask(with: request) { _, response, error in
-            if (response as? HTTPURLResponse)?.statusCode != 204 && (error as? URLError)?.code != .cancelled {
-                Logger().error("Community Insights weekly delivery failed")
+        #if canImport(UIKit)
+        var taskID: UIBackgroundTaskIdentifier = .invalid
+        var activeUpload: URLSessionDataTask?
+        taskID = UIApplication.shared.beginBackgroundTask(withName: "CommunityInsights") {
+            MainActor.assumeIsolated {
+                activeUpload?.cancel()
+                if taskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(taskID)
+                    taskID = .invalid
+                }
             }
         }
+        #endif
+        let upload = session.dataTask(with: request) { _, response, error in
+            let outcome: DeliveryOutcome
+            if let http = response as? HTTPURLResponse {
+                if http.statusCode == 204 {
+                    outcome = .succeeded
+                } else if (400..<500).contains(http.statusCode) || http.statusCode == 503 {
+                    outcome = .retryableFailure
+                } else {
+                    outcome = .uncertain
+                }
+            } else if let urlError = error as? URLError {
+                switch urlError.code {
+                case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
+                     .dnsLookupFailed, .cancelled, .dataNotAllowed, .internationalRoamingOff:
+                    outcome = .retryableFailure
+                default:
+                    outcome = .uncertain
+                }
+            } else {
+                outcome = .uncertain
+            }
+            if outcome != .succeeded && (error as? URLError)?.code != .cancelled {
+                Logger().error("Community Insights delivery failed")
+            }
+            Task { @MainActor in
+                completion(outcome)
+                #if canImport(UIKit)
+                if taskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(taskID)
+                    taskID = .invalid
+                }
+                #endif
+            }
+        }
+        #if canImport(UIKit)
+        activeUpload = upload
+        #endif
         upload.resume()
         session.finishTasksAndInvalidate()
         return upload

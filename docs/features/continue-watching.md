@@ -82,5 +82,6 @@ for a viewer with no history.
 - Plex, Emby and Silo support dismissal. Jellyfin can clear progress but
   can't dismiss Next Up, so Plozz hides that episode locally for this
   profile and server user. Jellyfin itself may still suggest it.
-- **Drop Show** applies to the whole series, not just the current card.
+- **Drop Show** requires viewing progress and applies to the whole series.
+  A Next Up suggestion alone isn't proof you've started watching.
   Find it in Search or a library and choose **Undrop Show** to follow it again.

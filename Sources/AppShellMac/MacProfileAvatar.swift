@@ -247,7 +247,7 @@ struct MacServerPortrait: View {
                 Image(nsImage: loaded.2).resizable().scaledToFill()
             } else {
                 Circle().fill(.primary.opacity(0.1))
-                    .overlay { Text(verbatim: String(name.prefix(1)).uppercased()).font(.title2.bold()) }
+                    .overlay { Text(verbatim: String(name.prefix(1)).uppercased()).font(size < 40 ? .caption.bold() : .title2.bold()) }
             }
         }
         .frame(width: size, height: size)

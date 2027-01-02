@@ -166,6 +166,11 @@ public struct JellyfinClient: Sendable {
         ["Authorization": deviceProfile.authorizationHeaderValue(token: token)]
     }
 
+    /// Naming the app splits Emby playback from its control socket if it signed in under another name.
+    private var playbackSessionHeaders: [String: String] {
+        ["Authorization": deviceProfile.authorizationHeaderValue(token: token, namesClient: providerKind != .emby)]
+    }
+
     // MARK: System
 
     public func publicSystemInfo() async throws -> MediaServer {
@@ -520,7 +525,7 @@ public struct JellyfinClient: Sendable {
     /// Home needs only exact series IDs and external IDs. Continue Watching also needs user
     /// data for Next Up recency.
     func seriesMetadata(
-        userID: String, seriesIDs: [String], includeUserData: Bool = true
+        userID: String, seriesIDs: [String], includeUserData: Bool = true, includeClassification: Bool = false
     ) async throws -> [BaseItemDto] {
         let uniqueIDs = Array(Set(seriesIDs.filter { !$0.isEmpty })).sorted()
         guard !uniqueIDs.isEmpty else { return [] }
@@ -539,7 +544,7 @@ public struct JellyfinClient: Sendable {
                     URLQueryItem(name: "IncludeItemTypes", value: "Series"),
                     URLQueryItem(name: "Recursive", value: "true"),
                     URLQueryItem(name: "Limit", value: String(batch.count)),
-                    URLQueryItem(name: "Fields", value: "ProviderIds"),
+                    URLQueryItem(name: "Fields", value: includeClassification ? "ProviderIds,Genres,Tags" : "ProviderIds"),
                     URLQueryItem(name: "EnableImages", value: "false"),
                     URLQueryItem(name: "EnableUserData", value: String(includeUserData)),
                     URLQueryItem(name: "EnableTotalRecordCount", value: "false")
@@ -1690,7 +1695,7 @@ public struct JellyfinClient: Sendable {
         case .stop: path = "/Sessions/Playing/Stopped"
         default: path = "/Sessions/Playing/Progress"
         }
-        var endpoint = Endpoint(method: .post, path: path, headers: authHeaders)
+        var endpoint = Endpoint(method: .post, path: path, headers: playbackSessionHeaders)
         endpoint = try endpoint.jsonBody(PlaybackProgressBody(
             ItemId: progress.itemID,
             PlaySessionId: progress.playSessionID,
@@ -1711,6 +1716,25 @@ public struct JellyfinClient: Sendable {
             HandoffDiagnostics.emit("session REPORT_FAILED \(context) error=\(HandoffDiagnostics.errorCode((error as? AppError) ?? .unknown("")))")
             throw error
         }
+    }
+
+    func openRemoteControl() async throws -> URLRequest {
+        struct Capabilities: Encodable {
+            let PlayableMediaTypes: [String] = []
+            let SupportedCommands: [String] = []
+            let SupportsMediaControl = true
+        }
+        let endpoint = Endpoint(method: .post, path: "/Sessions/Capabilities/Full", headers: playbackSessionHeaders)
+        _ = try await http.send(try endpoint.jsonBody(Capabilities()), baseURL: baseURL)
+        let token = try await embyConnectionToken?.resolve() ?? token
+        guard let token, !token.isEmpty else { throw AppError.unauthorized }
+        let isEmby = providerKind == .emby
+        var request = URLRequest(url: try RemoteCommandSocket.url(
+            baseURL, path: isEmby ? "embywebsocket" : "socket",
+            query: isEmby ? [.init(name: "api_key", value: token), .init(name: "deviceId", value: deviceProfile.deviceID)] : []
+        ))
+        request.setValue(deviceProfile.authorizationHeaderValue(token: token), forHTTPHeaderField: "Authorization")
+        return request
     }
 
     /// Write user data without touching a live session. Emby resets omitted Played to false, so

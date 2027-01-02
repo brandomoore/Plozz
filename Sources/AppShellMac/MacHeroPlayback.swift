@@ -101,36 +101,41 @@ final class MacHeroPlayback {
         return nil
     }
 
+    static func target(for item: MediaItem, session: MacSession, detail: Bool) async throws -> MediaItem? {
+        guard let root = session.library, let owner = source(for: item, session: session) else { return nil }
+        if let known = knownTarget(for: item, in: root) { return known }
+        let revision = root.revision
+        let scope = root.discoveryScope
+        func checkAccess() throws {
+            guard !Task.isCancelled, session.library === root, root.revision == revision,
+                  root.discoveryScope == scope, source(for: item, session: session) === owner else { throw CancellationError() }
+        }
+        do {
+            let target = try await resolve(item, provider: owner.provider, scope: scope, detail: detail, checkAccess: checkAccess)
+            try checkAccess()
+            return target?.kind == .episode ? target : nil
+        } catch {
+            try checkAccess()
+            throw error
+        }
+    }
+
     func play(_ item: MediaItem, session: MacSession, quality: StreamingQuality?, detail: Bool = false) async {
         guard !Task.isCancelled, !resolving, !session.busy else { return }
-        guard let root = session.library, let owner = Self.source(for: item, session: session) else {
+        guard Self.source(for: item, session: session) != nil else {
             session.failure = "Title unavailable"
-            return
-        }
-        if let known = Self.knownTarget(for: item, in: root) {
-            session.play(known, quality: quality)
             return
         }
         resolving = true
         defer { resolving = false }
-        let revision = root.revision
-        let scope = root.discoveryScope
-        func current() -> Bool {
-            !Task.isCancelled && session.library === root && root.revision == revision
-                && root.discoveryScope == scope && Self.source(for: item, session: session) === owner
-        }
         do {
-            let target = try await Self.resolve(item, provider: owner.provider, scope: scope, detail: detail) {
-                guard current() else { throw CancellationError() }
-            }
-            guard current() else { return }
-            guard let target, target.kind == .episode else {
+            guard let target = try await Self.target(for: item, session: session, detail: detail) else {
                 session.failure = "No episodes available."
                 return
             }
             session.play(target, quality: quality)
         } catch {
-            guard current(), !(error is CancellationError), (error as? AppError) != .cancelled else { return }
+            guard !Task.isCancelled, !(error is CancellationError), (error as? AppError) != .cancelled else { return }
             session.failure = (error as? AppError)?.userMessage ?? "Couldn’t Load Episodes"
         }
     }

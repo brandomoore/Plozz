@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import CoreModels
 import CoreNetworking
@@ -311,6 +312,7 @@ actor ShareScanner {
         let completedScan = await store.meta(ShareCatalogStore.completedDirectoryStateScanKey)
         let hasCompletedBaseline = Int64(completedScan ?? "") != nil
         let storedDirectoryMTimes = rulesChanged ? [:] : await store.directoryModifiedSeconds()
+        let recordedListings = deep || rulesChanged ? [:] : await store.recordedListings()
         let recordedDirectoryPaths = await store.recordedDirectoryPaths()
         let directoriesWithRecordedFiles = await store.directoriesWithRecordedFiles()
         await store.invalidateCompletedDirectoryState()
@@ -433,6 +435,8 @@ actor ShareScanner {
         var listWaitNanos: UInt64 = 0
         var unchangedPass = false
         var skippedDirectories: [FrontierEntry] = []
+        var dirsUnchanged = 0
+        var dirsDenied = 0
         let priorAssetCount = await store.assetDiscoveryStats(newerThan: 0).total
         let priorExtraCount = await store.extraCount()
         let progressClock = ContinuousClock()
@@ -464,6 +468,7 @@ actor ShareScanner {
             }
             var nextFrontier: [FrontierEntry] = []
             var completedDirectories: Set<String> = []
+            var unchangedDirectories: [String] = []
             var index = 0                         // next directory in `frontier` to dispatch
 
             await withTaskGroup(of: DirResult.self) { group in
@@ -499,9 +504,16 @@ actor ShareScanner {
                             reporter.reachability(shareID, true)
                         }
                     }
-                    if result.ok {
+                    let denied = result.failureCategory == .permissionDenied && !result.dir.isEmpty
+                    if result.ok || denied {
                         free.append(result.lister)     // healthy — return it to the pool
-                    } else {
+                    }
+                    if denied {
+                        dirsDenied += 1
+                        if await !store.keepUnreadableDirectory(
+                            result.dir, scanID: scanID, scanGeneration: scanGeneration
+                        ) { anyListingFailed = true }
+                    } else if !result.ok {
                         // A timed-out SMB read can retain the connection
                         // lock despite cancellation. Replace the connection
                         // without waiting for close.
@@ -516,13 +528,25 @@ actor ShareScanner {
                     }
                     dirsWalked += 1
                     let storeStart = DispatchTime.now().uptimeNanoseconds
-                    if result.ok {
+                    let modifiedAt = Self.trustworthyMTime(
+                        listedDirectoryMTimes[result.dir] ?? nil,
+                        now: started
+                    )
+                    let unchanged = result.listing.map {
+                        recordedListings[result.dir] == .init(
+                            signature: $0, modifiedAt: modifiedAt?.timeIntervalSince1970 ?? 0
+                        )
+                    } ?? false
+                    if unchanged {
+                        dirsUnchanged += 1
+                        filesFound += result.assets.count
+                        extrasFound += result.extras.count
+                        unchangedDirectories.append(result.dir)
+                    } else if result.ok {
                         await store.recordDirectory(
                             relPath: result.dir,
-                            modifiedAt: Self.trustworthyMTime(
-                                listedDirectoryMTimes[result.dir] ?? nil,
-                                now: started
-                            ),
+                            modifiedAt: modifiedAt,
+                            listing: result.listing,
                             scanID: scanID,
                             scanGeneration: scanGeneration
                         )
@@ -535,54 +559,61 @@ actor ShareScanner {
                            let known = storedDirectoryMTimes[childPath],
                            known == mtime.timeIntervalSince1970,
                            !directoriesWithSubdirectories.contains(childPath),
-                           directoriesWithRecordedFiles.contains(childPath) {
+                           directoriesWithRecordedFiles.contains(childPath) || recordedListings[childPath] != nil {
                             dirsSkipped += 1
                             skippedDirectories.append(child.frontier)
                         } else {
                             nextFrontier.append(child.frontier)
                         }
                     }
-                    if !result.assets.isEmpty {
-                        filesFound += result.assets.count
-                        await store.upsert(
-                            result.assets,
-                            scanID: scanID,
-                            scanGeneration: scanGeneration,
-                            recordPlayableInventory: false
-                        )
-                    }
-                    if !result.playablePaths.isEmpty {
-                        let persisted = await store.upsertPlayablePaths(
-                            result.playablePaths,
-                            scanID: scanID,
-                            scanGeneration: scanGeneration
-                        )
-                        if !persisted {
-                            anyListingFailed = true
+                    if !unchanged {
+                        if !result.assets.isEmpty {
+                            filesFound += result.assets.count
+                            let saved = await store.upsert(
+                                result.assets,
+                                scanID: scanID,
+                                scanGeneration: scanGeneration,
+                                recordPlayableInventory: false
+                            )
+                            if !saved, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated { anyListingFailed = true }
                         }
-                    }
-                    if !result.sidecars.isEmpty {
-                        await store.upsertSidecars(
-                            result.sidecars,
-                            scanID: scanID,
-                            scanGeneration: scanGeneration
-                        )
-                    }
-                    if !result.artwork.isEmpty {
-                        await store.upsertArtwork(
-                            result.artwork,
-                            scanID: scanID,
-                            scanGeneration: scanGeneration
-                        )
-                    }
-                    if !result.extras.isEmpty {
-                        extrasFound += result.extras.count
-                        await store.upsertExtras(
-                            result.extras,
-                            scanID: scanID,
-                            scanGeneration: scanGeneration,
-                            recordPlayableInventory: false
-                        )
+                        if !result.playablePaths.isEmpty {
+                            let persisted = await store.upsertPlayablePaths(
+                                result.playablePaths,
+                                scanID: scanID,
+                                scanGeneration: scanGeneration
+                            )
+                            if !persisted {
+                                anyListingFailed = true
+                            }
+                        }
+                        if !result.sidecars.isEmpty {
+                            let saved = await store.upsertSidecars(
+                                result.sidecars,
+                                scanID: scanID,
+                                rereadingWeak: deep,
+                                scanGeneration: scanGeneration
+                            )
+                            if !saved, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated { anyListingFailed = true }
+                        }
+                        if !result.artwork.isEmpty {
+                            let saved = await store.upsertArtwork(
+                                result.artwork,
+                                scanID: scanID,
+                                scanGeneration: scanGeneration
+                            )
+                            if !saved, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated { anyListingFailed = true }
+                        }
+                        if !result.extras.isEmpty {
+                            extrasFound += result.extras.count
+                            let saved = await store.upsertExtras(
+                                result.extras,
+                                scanID: scanID,
+                                scanGeneration: scanGeneration,
+                                recordPlayableInventory: false
+                            )
+                            if !saved, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated { anyListingFailed = true }
+                        }
                     }
                     storeNanos += DispatchTime.now().uptimeNanoseconds - storeStart
                     let now = progressClock.now
@@ -598,7 +629,7 @@ actor ShareScanner {
                         group.cancelAll()
                         continue
                     }
-                    completedDirectories.insert(result.dir)
+                    if !unchanged { completedDirectories.insert(result.dir) }
                     if index < frontier.count {
                         await pacer.paceIfBrowsing()
                         spawnNext()
@@ -607,10 +638,11 @@ actor ShareScanner {
                 }
             }
 
-            if !skippedDirectories.isEmpty, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated {
+            let seenDirectories = skippedDirectories.map(\.relPath) + unchangedDirectories
+            if !seenDirectories.isEmpty, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated {
                 let flushStart = DispatchTime.now().uptimeNanoseconds
                 let stamped = await store.touchDirectoryContents(
-                    relPaths: skippedDirectories.map(\.relPath),
+                    relPaths: seenDirectories,
                     scanID: scanID,
                     scanGeneration: scanGeneration
                 )
@@ -767,7 +799,7 @@ actor ShareScanner {
                 .map { "\($0.key.rawValue):\($0.value)" }
                 .joined(separator: ",")
         PlozzLog.boot(
-            "share.scan done scanID=\(scanID) deep=\(deep) dirs=\(dirsWalked) skipped=\(dirsSkipped) storeMs=\(storeNanos / 1_000_000) skipStoreMs=\(skipStoreNanos / 1_000_000) listWaitMs=\(listWaitNanos / 1_000_000) interior=\(directoriesWithSubdirectories.count) files=\(filesFound) extras=\(extrasFound) catalog=\(discovery.total) newLastHour=\(discovery.recent) unchanged=\(unchangedPass) pruned=\(!anyListingFailed) failed=\(listFailureCounts.values.reduce(0, +)) failures=[\(failureSummary)] elapsed=\(Int(Date().timeIntervalSince(started) * 1_000))ms"
+            "share.scan done scanID=\(scanID) deep=\(deep) dirs=\(dirsWalked) skipped=\(dirsSkipped) unchangedDirs=\(dirsUnchanged) denied=\(dirsDenied) storeMs=\(storeNanos / 1_000_000) skipStoreMs=\(skipStoreNanos / 1_000_000) listWaitMs=\(listWaitNanos / 1_000_000) interior=\(directoriesWithSubdirectories.count) files=\(filesFound) extras=\(extrasFound) catalog=\(discovery.total) newLastHour=\(discovery.recent) unchanged=\(unchangedPass) pruned=\(!anyListingFailed) failed=\(listFailureCounts.values.reduce(0, +)) failures=[\(failureSummary)] elapsed=\(Int(Date().timeIntervalSince(started) * 1_000))ms"
         )
         activeResumeState = nil
         await finishScan(listers: pool, completed: true)
@@ -810,6 +842,34 @@ actor ShareScanner {
         let artwork: [LocalArtworkCandidate]
         let ok: Bool
         var failureCategory: ShareScanListFailureCategory?
+        var listing: String?
+    }
+
+    private static func listingSignature(
+        _ entries: [RemoteFileEntry], in frontier: FrontierEntry
+    ) -> String {
+        var hash = SHA256()
+        func add(_ value: String) {
+            hash.update(data: Data(value.utf8))
+            hash.update(data: Data([0]))
+        }
+        if let traversal = frontier.extraTraversal {
+            add(traversal.ownerPath)
+            add(traversal.ownerFileRelPath ?? "")
+            add(traversal.defaultKind.rawValue)
+            add(String(traversal.permitsTypedChildren))
+        }
+        for entry in entries.sorted(by: { $0.relativePath < $1.relativePath }) {
+            add(entry.relativePath)
+            add("\(entry.kind)")
+            guard entry.kind != .directory else { continue }
+            add(entry.size.map(String.init) ?? "")
+            add(entry.modifiedAt.map { String($0.timeIntervalSince1970) } ?? "")
+            add(entry.stableFileID ?? "")
+            add(entry.strongETag ?? "")
+            add(entry.changeToken ?? "")
+        }
+        return Data(hash.finalize()).base64EncodedString()
     }
 
     static func processDirectory(
@@ -836,12 +896,14 @@ actor ShareScanner {
             )
         }
         if let traversal = frontier.extraTraversal {
-            return processExtraDirectory(
+            var result = processExtraDirectory(
                 dir,
                 traversal: traversal,
                 entries: entries,
                 lister: lister
             )
+            result.listing = listingSignature(entries, in: frontier)
+            return result
         }
 
         var subdirs: [ScannedSubdirectory] = []
@@ -992,11 +1054,13 @@ actor ShareScanner {
         }
 
         let artwork = ShareArtworkInventoryPolicy.candidates(entries: entries, parentDir: dir)
-        return DirResult(
+        var result = DirResult(
             lister: lister, dir: dir, subdirectories: subdirs,
             playablePaths: playablePaths, assets: assets,
             extras: extras, sidecars: sidecars, artwork: artwork, ok: true
         )
+        if disc == nil { result.listing = listingSignature(entries, in: frontier) }
+        return result
     }
 
     private static func processExtraDirectory(

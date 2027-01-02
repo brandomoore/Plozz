@@ -59,3 +59,5 @@ same path. Reopen the folder and check for the new frame.
 - A missing device in discovery doesn’t rule out a working address.
 - Plozz builds the catalog and tracks progress, not the file server.
   A poster can still appear when the share is unreachable.
+- If the server refuses to open a folder, Plozz keeps the titles it already knew
+  there and finishes scanning the rest.

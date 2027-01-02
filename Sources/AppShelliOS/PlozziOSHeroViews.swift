@@ -8,6 +8,7 @@ import HeroUI
 import MediaDownloads
 import MetadataKit
 import Observation
+import SharedRendering
 import SwiftUI
 import UIKit
 
@@ -370,6 +371,17 @@ struct PlozziOSHeroRequest {
         if readiness == .ready, seasonAvailability == nil { return .checking }
         return readiness
     }
+
+    var rendersAction: Bool {
+        if actionReadiness == .unavailable { return false }
+        if actionReadiness == .checking { return true }
+        if onOpenSeasonRequests != nil { return true }
+        switch cta {
+        case .play: return false
+        case .unavailable: return onCheckLibrary != nil
+        case .request, .awaitingApproval, .requested, .awaitingRelease, .downloading: return true
+        }
+    }
 }
 
 struct PlozziOSHeroRequestButton: View {
@@ -472,7 +484,8 @@ struct PlozziOSHeroRequestButton: View {
             .overlay {
                 PlayResumeButtonLabel(
                     title: title, progress: nil, remainingText: nil, onLight: colorScheme == .light,
-                    spacing: 10, isPlaceholder: true, crossfadesPlaceholder: true
+                    spacing: 10, isPlaceholder: true, crossfadesPlaceholder: true,
+                    systemImage: "plus.circle"
                 )
             }
         }
@@ -788,7 +801,8 @@ struct PlozziOSHeroStage<Foreground: View>: View {
                 Color.clear
             }
         }
-        return Group {
+        // The playback task must outlive layout changes during navigation.
+        return ZStack {
             if surfaceRole == .detail && usesVerticalToolbar && (showsBackdrop || style == .landscape) {
                 VStack(spacing: 12) {
                     if separatesContent { compactDetailIdentity }
@@ -915,7 +929,7 @@ struct PlozziOSHeroStage<Foreground: View>: View {
     }
 
     private func updateTrailerPlayback() async {
-        guard !trailerController.isPlaybackSuppressed else { return }
+        guard !Task.isCancelled, !trailerController.isPlaybackSuppressed else { return }
         guard surfaceRole != .home || !trailerController.isFeaturedReserved else { return }
         guard isActive, surfaceTrailerEnabled else {
             if surfaceRole == .home {
@@ -1742,10 +1756,9 @@ private struct PlozziOSHeroReflection: View {
                 .compositingGroup()
                 .opacity(preparedArtwork?.opacity ?? 1)
 
-            if showsTrailer, trailerController.showsVideo(on: surfaceRole, itemID: itemID) {
-                PlozziOSMirrorVideoLayer(
-                    player: trailerController.player
-                )
+            if showsTrailer, trailerController.showsVideo(on: surfaceRole, itemID: itemID),
+               let player = trailerController.player?.nativePlayer {
+                PlozziOSMirrorVideoLayer(player: player)
                 .frame(width: contentWidth, height: height)
             }
 
@@ -1897,36 +1910,15 @@ struct PlozziOSHomeHeroArtworkLink: View {
     let item: MediaItem
     let provider: any MediaProvider
     let zoomSource: MediaArtworkZoomSource
+    var openTrigger: Int = 0
 
     var body: some View {
-        Button {
-            let style: HeroArtworkStyle = horizontalSizeClass == .compact ? .compactPortrait : .landscape
-            let presentation = HeroPresentation(item: item, artworkStyle: style, surface: .home)
-            seedArtwork = PlozziOSHeroArtworkSeed(
-                item: item, displayed: displayedArtwork?.displayed,
-                displayedLogo: displayedArtwork?.displayedLogo,
-                profileID: appModel.profiles.activeProfileID,
-                policy: artworkPolicy.heroPolicy.forPlacement(presentation.artworkPlacement)
-            )
-            if appModel.settings.heroBackground.settings.detailTrailerEnabled {
-                let selection = DetailOpenEnvironment.initialSourceSelection(
-                    for: item,
-                    isDiscovery: DetailOpenEnvironment.isDiscovery(
-                        item, identitySources: appModel.identityIndex.identitySourcesProvider
-                    ),
-                    libraryOrigin: nil,
-                    identitySources: appModel.identityIndex.identitySourcesProvider,
-                    sourceLocality: {
-                        appModel.accountsProviders.provider(forAccountID: $0)?.connectionLocality
-                    }
-                )
-                trailerController.handoffToDetail(
-                    itemID: item.id, destinationItemID: selection.selected?.itemID ?? item.id
-                )
-            }
-            showsDetail = true
-        } label: {
+        Button(action: openDetail) {
             Color.clear.contentShape(Rectangle())
+        }
+        .onChange(of: openTrigger) { oldValue, newValue in
+            guard newValue != oldValue else { return }
+            openDetail()
         }
         .navigationDestination(isPresented: $showsDetail) {
             PlozziOSItemDetailView(
@@ -1942,6 +1934,34 @@ struct PlozziOSHomeHeroArtworkLink: View {
         .accessibilityLabel("More Info")
         .accessibilityValue(Text(verbatim: item.title))
         .accessibilityIdentifier("home-hero-artwork-detail")
+    }
+
+    private func openDetail() {
+        let style: HeroArtworkStyle = horizontalSizeClass == .compact ? .compactPortrait : .landscape
+        let presentation = HeroPresentation(item: item, artworkStyle: style, surface: .home)
+        seedArtwork = PlozziOSHeroArtworkSeed(
+            item: item, displayed: displayedArtwork?.displayed,
+            displayedLogo: displayedArtwork?.displayedLogo,
+            profileID: appModel.profiles.activeProfileID,
+            policy: artworkPolicy.heroPolicy.forPlacement(presentation.artworkPlacement)
+        )
+        if appModel.settings.heroBackground.settings.detailTrailerEnabled {
+            let selection = DetailOpenEnvironment.initialSourceSelection(
+                for: item,
+                isDiscovery: DetailOpenEnvironment.isDiscovery(
+                    item, identitySources: appModel.identityIndex.identitySourcesProvider
+                ),
+                libraryOrigin: nil,
+                identitySources: appModel.identityIndex.identitySourcesProvider,
+                sourceLocality: {
+                    appModel.accountsProviders.provider(forAccountID: $0)?.connectionLocality
+                }
+            )
+            trailerController.handoffToDetail(
+                itemID: item.id, destinationItemID: selection.selected?.itemID ?? item.id
+            )
+        }
+        showsDetail = true
     }
 }
 
@@ -1960,6 +1980,7 @@ struct PlozziOSHomeHeroForeground: View {
     let presentation: HeroPresentation
     let style: HeroArtworkStyle
     let onPlay: (MediaItem) -> Void
+    var onOpenDetails: (() -> Void)? = nil
     var movieUnavailable = false
     var heroRequest: PlozziOSHeroRequest?
     var scheduleLine: LocalizedStringResource?
@@ -2060,6 +2081,15 @@ struct PlozziOSHomeHeroForeground: View {
             .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
             .accessibilityIdentifier("home-hero-play")
             .resumePromptAnchor(id: item.id)
+        } else if heroRequest?.rendersAction != true, let onOpenDetails {
+            Button(action: onOpenDetails) {
+                Label("More Info", systemImage: "info.circle")
+                    .font(.headline.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
+            .accessibilityIdentifier("home-hero-more-info")
         }
 
         heroRequestButton
@@ -2348,11 +2378,10 @@ struct PlozziOSDetailHeroForeground: View {
     }
 
     private func orderedInlineExtras(from actions: [ActionEntry]) -> [InlineExtra] {
-        var extras: [InlineExtra] = []
+        var extras = actions.filter(\.action.isPrimaryDetailAction).map { InlineExtra.primary($0) }
         if onPlayTrailer != nil {
             extras.append(.trailer)
         }
-        extras.append(contentsOf: actions.filter(\.action.isPrimaryDetailAction).map { InlineExtra.primary($0) })
         if !presentsEpisodeStill, let parentNavigationEntry = actions.first(where: { $0.action == .goToSeason }) {
             extras.append(.primary(parentNavigationEntry))
         }
@@ -2465,11 +2494,20 @@ struct PlozziOSDetailHeroForeground: View {
             )
             .accessibilityLabel(Text(trailerItem.trailerActionTitle))
         } else if onPlayTrailer != nil {
-            // The trailer resolves asynchronously. Reserve its slot on the first frame
-            // so Play stays in place when it arrives.
-            Color.clear
-                .frame(width: 48, height: 48)
-                .accessibilityHidden(true)
+            // The trailer resolves asynchronously. Reserve its circular button slot
+            // with a muted placeholder so Play stays put without leaving a blank hole.
+            Button {} label: {
+                TrailerActionButtonLabel(trailer: nil)
+                    .opacity(0.35)
+            }
+            .buttonStyle(
+                PlozziOSHeroActionButtonStyle(
+                    kind: .secondary,
+                    circular: true
+                )
+            )
+            .disabled(true)
+            .accessibilityHidden(true)
         }
     }
 
@@ -3008,6 +3046,8 @@ struct PlozziOSHeroMetadata: View {
             }
         }
         .contentTransition(.identity)
+        .heroFactArrivals(ratings: effectiveRatings, familyGuidanceAge: effectiveFamilyGuidanceAge,
+                          badges: effectiveTechnicalBadges)
         .frame(maxWidth: .infinity, alignment: style == .compactPortrait ? .center : .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if width > 0 { availableWidth = width }
@@ -3272,7 +3312,7 @@ struct PlozziOSHeroPagingIndicator: View {
             now: now,
             isTransitioning: isTransitioning,
             trailerElapsed: trailerIsShowing
-                ? trailerController.player.currentTime().seconds
+                ? trailerController.currentTime
                 : nil,
             trailerDuration: trailerIsShowing ? trailerController.duration : nil
         )

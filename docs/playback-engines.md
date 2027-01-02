@@ -1,5 +1,13 @@
 # Playback engines
 
+For direct Matroska playback on iOS and tvOS, read the first video track's
+pixel crop from the opening 64 KiB. Shares reuse the initial playback read.
+HTTP uses one bounded range in parallel with opening; missing metadata,
+an unsupported range or a timeout leaves ordinary playback alone. The native
+SDR remux keeps its clean aperture. When HDR omits that aperture, crop the
+output layer rather than rewriting the video. Keep any remaining black-bar
+detection and zoom relative to the visible picture.
+
 ## Routing Logic
 
 On Apple TV, iPhone and iPad, [EngineSelection](../Sources/FeaturePlayback/EngineSelection.swift)

@@ -137,6 +137,16 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         storageLifecycle.register(self)
     }
 
+    private init(sharingFileWith other: LiveTVIndexedCache) {
+        url = other.url
+        secureStore = other.secureStore
+        storageLifecycle = other.storageLifecycle
+        importedFilesURL = other.importedFilesURL
+        scope = other.scope
+        durableScope = other.durableScope
+        storageLifecycle.register(self)
+    }
+
     public func prepareForSuspension() {
         guard !storageLifecycle.isActive else { return }
         do {
@@ -738,12 +748,41 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
             try writeSourceBinding(binding, kind: "guide", sourceID: sourceID, database: db)
             try db.checkFileIdentity()
         }
-        openedGuide = nil
         guard let result else { throw LiveTVCacheError.invalidRecord }
+        guideWasImported(channels: channels)
+        return result
+    }
+
+    private func guideWasImported(channels: [LiveTVChannel]) {
+        openedGuide = nil
         if channels.contains(where: { pendingPortableGuideChannelIDs.contains($0.id) }) {
             NotificationCenter.default.post(name: .plozzLiveTVPortableStateDidChange, object: nil)
         }
-        return result
+    }
+
+    /// Holds the write lock on a second connection; `LiveTVGuideIndex` runs one import at a time.
+    func importGuideWhileReading(
+        data: Data, sourceID: String, channels: [LiveTVChannel],
+        provider: LiveTVGuideProvider?, now: Date, sourceURL: URL,
+        preferredLanguage: String?, indexState: LiveTVGuideIndexState
+    ) async throws {
+        try database().checkFileIdentity()
+        let writer = LiveTVIndexedCache(sharingFileWith: self)
+        #if DEBUG
+        await writer.setGuideImportProgressForTesting(guideImportProgressForTesting)
+        #endif
+        try await writer.closingConnection {
+            _ = try $0.importGuide(
+                data: data, sourceID: sourceID, channels: channels, provider: provider, now: now,
+                sourceURL: sourceURL, preferredLanguage: preferredLanguage, indexState: indexState
+            )
+        }
+        guideWasImported(channels: channels)
+    }
+
+    private func closingConnection(_ body: @Sendable (isolated LiveTVIndexedCache) throws -> Void) throws {
+        defer { connection = nil }
+        try body(self)
     }
 
     func guideIndexState(sourceID: String, sourceURL: URL) throws -> LiveTVGuideIndexState? {

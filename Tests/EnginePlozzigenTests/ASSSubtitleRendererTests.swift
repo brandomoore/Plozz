@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMedia
 import CoreModels
 import Foundation
 import ImageIO
@@ -7,6 +8,99 @@ import XCTest
 @testable import EnginePlozzigen
 
 final class ASSSubtitleRendererTests: XCTestCase {
+    func testPictureClockUsesActualReorderedFrameDeadlinesAndRejectsOldSeekResults() {
+        let clock = SubtitlePictureClock()
+        for pts in [0.0, 0.125, 0.042, 0.083] {
+            clock.record(source: pts, presentation: pts + 2, generation: 10)
+        }
+        XCTAssertEqual(clock.frame(at: 2.0419)?.source, 0)
+        XCTAssertEqual(clock.frame(at: 2.042)?.source, 0.042)
+        XCTAssertEqual(clock.frame(at: 2.13, after: 2.042), .init(source: 0.083, presentation: 2.083))
+        XCTAssertEqual(clock.pictures(from: 2.078, through: 2.125).map(\.source), [0.042, 0.083, 0.125])
+        clock.record(source: 81, presentation: 2, generation: 11)
+        clock.record(source: 0.16, presentation: 2.16, generation: 10)
+        XCTAssertEqual(clock.frame(at: 2.16)?.source, 81)
+        XCTAssertEqual(clock.pictures(from: 2.16, through: 2.36).map(\.source), [81])
+        XCTAssertNil(clock.frame(at: 1.99))
+        XCTAssertNil(clock.frame(at: 3))
+    }
+
+    func testLookaheadStopsAtTheLastEnqueuedPictureRatherThanSamplingPastIt() {
+        let clock = SubtitlePictureClock()
+        clock.record(source: 38.956, presentation: 38.956, generation: 1)
+        clock.record(source: 39.122, presentation: 39.121958, generation: 1)
+        XCTAssertEqual(clock.frame(at: 39.02)?.source, 38.956)
+        XCTAssertEqual(clock.frame(at: 39.02, lookahead: 0.35)?.source, 39.122)
+        XCTAssertEqual(clock.frame(at: 39.123, lookahead: 0.35)?.source, 39.122)
+        XCTAssertNil(clock.frame(at: 39.5, lookahead: 0.35))
+    }
+
+    func testPrerollCanQueueTheOpeningBitmapWithoutShowingAFutureSeekTarget() {
+        let clock = SubtitlePictureClock()
+        clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1)
+        clock.recordSoftware(.init(value: 42, timescale: 1000), generation: 1)
+        XCTAssertTrue(clock.pictures(from: -0.25, through: -0.05).isEmpty)
+        XCTAssertEqual(clock.pictures(from: -0.1, through: 0.1).map(\.source), [0, 0.042])
+        clock.recordSoftware(.init(value: 4200, timescale: 1000), generation: 2)
+        XCTAssertTrue(clock.pictures(from: 4.1, through: 4.3).isEmpty)
+    }
+
+    func testSoftwarePictureKeepsCueTimeButUsesTheVideoRenderersEvenDeadline() throws {
+        let clock = SubtitlePictureClock()
+        clock.setSoftwareRate(24_000.0 / 1001)
+        clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1)
+        clock.recordSoftware(.init(value: 42, timescale: 1000), generation: 1)
+        let picture = try XCTUnwrap(clock.frame(at: 1001.0 / 24_000))
+        XCTAssertEqual(picture.source, 0.042)
+        XCTAssertEqual(picture.presentation, 1001.0 / 24_000, accuracy: 1e-10)
+        XCTAssertEqual(clock.frame(at: 0.041)?.source, 0)
+        for value: Int64 in [83, 125, 126, 184, 226] {
+            clock.recordSoftware(.init(value: value, timescale: 1000), generation: 1)
+        }
+        let frames = clock.pictures(from: 0, through: 0.23)
+        XCTAssertEqual(frames.map(\.source), [0, 0.042, 0.083, 0.125, 0.126, 0.184, 0.226])
+        XCTAssertEqual(frames[3].presentation, 0.083 + 1001.0 / 24_000, accuracy: 1e-10)
+        XCTAssertEqual(frames[4].presentation, 0.126)
+        XCTAssertEqual(frames[5].presentation, 0.184)
+        XCTAssertEqual(frames[6].presentation, 0.184 + 1001.0 / 24_000, accuracy: 1e-10)
+    }
+
+    func testSoftwareClockDoesNotRetainRoundingAcrossSeeksOrChangeFineTimebases() {
+        let clock = SubtitlePictureClock()
+        clock.setSoftwareRate(24)
+        XCTAssertFalse(clock.recordSoftware(.invalid, generation: 1))
+        XCTAssertTrue(clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1))
+        XCTAssertFalse(clock.recordSoftware(.init(value: 42, timescale: 1000), generation: 2))
+        XCTAssertFalse(clock.recordSoftware(.init(value: 4, timescale: 1000), generation: 1))
+        clock.recordSoftware(.init(value: 7560, timescale: 90_000), generation: 2)
+        XCTAssertNil(clock.frame(at: 0.0419))
+        XCTAssertEqual(clock.frame(at: 0.0839)?.source, 0.042)
+        XCTAssertEqual(clock.frame(at: 0.084)?.source, 0.084)
+        clock.setSoftwareRate(27)
+        clock.recordSoftware(.init(value: 126, timescale: 1000), generation: 2)
+        XCTAssertEqual(clock.frame(at: 0.1259)?.source, 0.084)
+    }
+
+    func testMillisecondVideoRatesKeepExactRatesUnchangedAndRoundHalfFramesOnlyWhenEligible() throws {
+        for fps: Int32 in [24, 25, 30, 48, 50, 60] {
+            for divisor: Int64 in [1000, 1001] where divisor == 1000 || (fps != 25 && fps != 50) {
+                let clock = SubtitlePictureClock()
+                clock.setSoftwareRate(Double(fps * 1000) / Double(divisor))
+                let half = CMTime(value: divisor, timescale: fps * 2000)
+                let millis = Int64(ceil(half.seconds * 1000))
+                clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1)
+                clock.recordSoftware(.init(value: millis, timescale: 1000), generation: 1)
+                let frame = try XCTUnwrap(clock.frame(at: half.seconds))
+                XCTAssertEqual(frame.source, Double(millis) / 1000)
+                XCTAssertEqual(frame.presentation, half.seconds, accuracy: 1e-10)
+                if fps == 25 || fps == 50 {
+                    clock.recordSoftware(.init(value: millis * 2 + 1, timescale: 1000), generation: 1)
+                    XCTAssertEqual(clock.frame(at: half.seconds * 2), frame)
+                }
+            }
+        }
+    }
+
     func testPacketNormalizationKeepsSinglePacketsAndFlattensJoinedPacketsIdentically() {
         let packets = [
             "", "0,0,Default,,0,0,0,,{\\t(0,100,\\blur10)}花\\Nflower",
@@ -156,6 +250,75 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertTrue(switched.images.isEmpty)
     }
 
+    func testStaticSignYieldsToLateJoinedAnimationAndReturnsAtItsEnd() async throws {
+        let renderer = ASSSubtitleRasterizer()
+        let sign = ASSSubtitleEvent(
+            packet: #"0,0,Default,,0,0,0,,{\an7\pos(10,20)\p1}m 0 0 l 20 0 20 20 0 20"#, start: 0, end: 4)
+        let moving = ASSSubtitleEvent(packet: [
+            #"1,0,Default,,0,0,0,,{\an7\pos(50,20)\p1}m 0 0 l 20 0 20 20 0 20"#,
+            #"2,0,Default,,0,0,0,,{\an7\ move(100,20,300,20)\p1}m 0 0 l 20 0 20 20 0 20"#
+        ].joined(separator: "\n"), start: 1, end: 2)
+        let first = try await renderer.render(document: document(), events: [sign], time: 1, snapshotRevision: 1)
+        let events = [sign, moving]
+        func width(_ time: Double) async throws -> Int {
+            let frame = try await renderer.render(document: document(), events: events, time: time,
+                                                  snapshotRevision: 2, needsBoundary: false)
+            return try XCTUnwrap(frame.images.first).cgImage.width
+        }
+        let start = try await width(1)
+        let middle = try await width(1.5)
+        let end = try await width(2)
+        XCTAssertGreaterThan(middle, start)
+        XCTAssertGreaterThan(start, end)
+        XCTAssertEqual(end, first.images.first?.cgImage.width)
+        let rewind = try await width(1.96)
+        XCTAssertGreaterThan(rewind, middle)
+    }
+
+    func testTimeDependentTagsAndScrollingEffectsNeverFreezeBetweenCueEdges() async throws {
+        for packet in [
+            #"0,0,Default,,0,0,0,,{\fad(1000,0)}Fade"#,
+            #"0,0,Default,,0,0,0,,{\t(0,1000,\fscx200)}Transform"#,
+            #"0,0,Default,,0,0,0,,{\K100}Karaoke"#,
+            #"0,0,Default,,0,0,0,,{\kf100}Karaoke"#,
+            "0,0,Default,,0,0,0,Banner;5;0,Scrolling"
+        ] {
+            let renderer = ASSSubtitleRasterizer()
+            let events = [ASSSubtitleEvent(packet: packet, start: 0, end: 2)]
+            for time in [0.1, 0.1, 0.3] {
+                let frame = try await renderer.render(document: document(), events: events, time: time,
+                                                      snapshotRevision: 1, needsBoundary: false)
+                if time == 0.3 { XCTAssertFalse(frame.images.isEmpty, packet) }
+            }
+        }
+    }
+
+    func testLongScrollMatchesFullLayoutThroughClippingAndDirectionChanges() async throws {
+        func pixels(_ image: CGImage) throws -> Data {
+            let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return Data(bytes: try XCTUnwrap(context.data), count: image.height * context.bytesPerRow)
+        }
+        let text = String(repeating: "A long line of wrapped text with descenders. ", count: 300)
+        for move in [#" \move(-90,210,730,210,100,900)"#, #"\move(600,300,0,40)"#] {
+            let renderer = ASSSubtitleRasterizer(), reference = ASSSubtitleRasterizer()
+            let packet = "0,0,Default,,0,0,0,,{\(move)}"
+            let moving = [ASSSubtitleEvent(packet: packet + text, start: 0, end: 1)]
+            let full = [ASSSubtitleEvent(packet: packet + "{comment}" + text, start: 0, end: 1)]
+            for time in [0.0, 0.134, 0.499, 0.815, 0.765, 0.2, 1] {
+                let actual = try await renderer.render(document: document(), events: moving, time: time)
+                let expected = try await reference.render(document: document(), events: full, time: time)
+                XCTAssertEqual(actual.changed, expected.changed)
+                XCTAssertEqual(actual.images.map(\.normalizedRect), expected.images.map(\.normalizedRect))
+                for (a, b) in zip(actual.images, expected.images) {
+                    XCTAssertEqual(try pixels(a.cgImage), try pixels(b.cgImage), "Different pixels at \(time)")
+                }
+            }
+        }
+    }
+
     func testAuthoredSignsStartAndEndAtTheirMillisecondBoundaries() async throws {
         let renderer = ASSSubtitleRasterizer()
         let events = (0..<12).map { index in
@@ -168,14 +331,64 @@ final class ASSSubtitleRendererTests: XCTestCase {
 
         var visible = false
         for event in events {
-            for (time, expected) in [(event.start - 0.001, false), (event.start, true),
-                                     (event.end - 0.001, true), (event.end, false)] {
+            for (time, expected) in [(event.start - 0.0002, false), (event.start, true),
+                                     (event.end - 0.0002, true), (event.end, false)] {
                 let frame = try await renderer.render(
                     document: document(), events: events, time: time, snapshotRevision: 1
                 )
                 if frame.changed { visible = !frame.images.isEmpty }
                 XCTAssertEqual(visible, expected, "Authored sign at \(time)")
             }
+        }
+    }
+
+    func testOutputSizedASSKeepsSourcePlacementAndRasterizesAtDisplayResolution() async throws {
+        let source = CGSize(width: 640, height: 360)
+        var doc = document()
+        doc.storageSize = source
+        doc.size = ASSSubtitleDocument.canvas(source: source, viewport: CGSize(width: 2796, height: 1290))
+        let renderer = ASSSubtitleRasterizer()
+        let frame = try await renderer.render(document: doc, events: [
+            .init(packet: #"0,0,Default,,0,0,0,,{\an7\pos(160,90)\p1}m 0 0 l 160 0 160 90 0 90"#, start: 0, end: 1)
+        ], time: 0.5)
+        let image = try XCTUnwrap(frame.images.first)
+        XCTAssertEqual(image.canvasSize, CGSize(width: 2293, height: 1290))
+        XCTAssertEqual(image.normalizedRect.minX, 0.25, accuracy: 0.002)
+        XCTAssertGreaterThan(image.cgImage.width, 570)
+    }
+
+    @MainActor
+    func testPictureLockedASSDoesNotFlashBetweenFramesAndKeepsMuxedDeadlines() async throws {
+        let renderer = ASSSubtitleRenderer()
+        var frames: [Double] = []
+        renderer.onFrame = { [weak renderer] _ in
+            if let deadline = renderer?.sampledDeadline { frames.append(deadline) }
+        }
+        renderer.update(document: document(), events: [
+            .init(packet: "0,0,Default,,0,0,0,,Between", start: 0.01, end: 0.02),
+            .init(packet: "1,0,Default,,0,0,0,,One picture", start: 0.03, end: 0.06)
+        ])
+        let clock = SubtitlePictureClock()
+        for time in [0.0, 0.042, 0.083] {
+            clock.record(source: time, presentation: time + 2, generation: 1)
+        }
+        renderer.tick(0, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2)), offset: 0))
+        renderer.tick(0.083, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2.083)), offset: 0))
+        let end = ContinuousClock.now + .seconds(3)
+        while !frames.contains(2.083), ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(frames, [2.042, 2.083])
+    }
+
+    func testSeekThroughEmptyReadAheadRestoresIdenticalSign() async throws {
+        let renderer = ASSSubtitleRasterizer()
+        let events = [ASSSubtitleEvent(packet: "0,0,Default,,0,0,0,,Sign", start: 5, end: 7)]
+        for time in [5.5, 0, 5.5] {
+            let frame = try await renderer.render(document: document(), events: events, time: time,
+                                                  snapshotRevision: 1, needsBoundary: false)
+            XCTAssertTrue(frame.changed)
+            XCTAssertEqual(frame.images.isEmpty, time == 0)
         }
     }
 
@@ -187,6 +400,16 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertNil(past.nextCueBoundary)
         let rewind = try await renderer.render(document: doc, events: events, time: 1.99, snapshotRevision: 1)
         XCTAssertEqual(rewind.nextCueBoundary, 2)
+        let inside = try await renderer.render(document: doc, events: events, time: 2.02, snapshotRevision: 1)
+        XCTAssertEqual(inside.nextCueBoundary, 3)
+        let oneFrameBack = try await renderer.render(document: doc, events: events, time: 1.98, snapshotRevision: 1)
+        XCTAssertEqual(oneFrameBack.nextCueBoundary, 2)
+        XCTAssertTrue(oneFrameBack.images.isEmpty)
+        let picture = try await renderer.render(document: doc, events: events, time: 2.01,
+                                                snapshotRevision: 1, needsBoundary: false)
+        XCTAssertFalse(picture.images.isEmpty)
+        let fallback = try await renderer.render(document: doc, events: events, time: 2.03, snapshotRevision: 1)
+        XCTAssertEqual(fallback.nextCueBoundary, 3)
     }
 
     func testSlowSteadyStateASSFramesMatchTheMediaTimeAtCompletion() async throws {
@@ -518,7 +741,7 @@ final class ASSSubtitleRendererTests: XCTestCase {
                   start: 1.01, end: 1.51)
         ])
         for (index, time) in [0.8, 1.035, 1.528].enumerated() {
-            renderer.tick(time, frameRate: 24, scheduled: true)
+            renderer.tick(time, frameRate: 24, timing: .scheduled)
             let deadline = ContinuousClock.now + .seconds(3)
             while frames.count <= index && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(5))
@@ -528,6 +751,25 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertEqual(frames.map(\.1), [false, false, true])
         renderer.clear()
         XCTAssertNil(renderer.sampledTime)
+    }
+
+    @MainActor
+    func testScheduledEdgeWithinOneMillisecondOfLastSampleIsNotLostWhenPaused() async throws {
+        let renderer = ASSSubtitleRenderer()
+        var frames: [Double] = []
+        renderer.onFrame = { [weak renderer] _ in
+            if let time = renderer?.sampledTime { frames.append(time) }
+        }
+        renderer.update(document: document(), events: [
+            .init(packet: "0,0,Default,,0,0,0,,Sign", start: 0, end: 1)
+        ])
+        renderer.tick(0.9999, timing: .scheduled)
+        renderer.tick(1, timing: .scheduled)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while frames.count < 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(frames, [0.9999, 1])
     }
 
     @MainActor
@@ -542,8 +784,8 @@ final class ASSSubtitleRendererTests: XCTestCase {
             .init(packet: packet, start: 0, end: 1.04),
             .init(packet: packet, start: 1.08, end: 1.12)
         ])
-        renderer.tick(1, frameRate: 25, scheduled: true)
-        renderer.tick(1.16, frameRate: 25, scheduled: true)
+        renderer.tick(1, frameRate: 25, timing: .scheduled)
+        renderer.tick(1.16, frameRate: 25, timing: .scheduled)
         let deadline = ContinuousClock.now + .seconds(3)
         while frames.count < 4 && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))

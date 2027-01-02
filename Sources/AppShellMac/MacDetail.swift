@@ -1,5 +1,6 @@
 #if os(macOS)
 import CoreModels
+import CoreNetworking
 import EnginePlozzigenMac
 import HeroKit
 import HomeBrowseKit
@@ -115,10 +116,12 @@ struct MacDetailActions: View {
     @Binding var loadingVersions: Bool
     let update: (MediaItem, Bool) -> Void
     var episodes: MacSeriesEpisodes?
+    var requests: MacRequestState?
     var serverPicker: MacDetailServerPicker?
     @State private var editing: StreamingQuality?
     @Environment(MacSession.self) private var session
     @Environment(\.personalRatingMenu) private var rating
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canPlay: Bool {
         item.locallyValidatedPlayableSource && !item.opensExternalSource && !item.isMetadataOnlyEpisode
@@ -140,9 +143,11 @@ struct MacDetailActions: View {
     var body: some View {
         // The request presenter stays mounted even when it has no button.
         HStack(spacing: 0) {
-            downloadAndRequest
+            download
+            request
             otherActions
         }
+        .animation(reduceMotion ? nil : MacDetail.revealAnimation, value: requestSettled)
     }
 
     @ViewBuilder private var otherActions: some View {
@@ -204,24 +209,38 @@ struct MacDetailActions: View {
         }
     }
 
-    @ViewBuilder private var downloadAndRequest: some View {
+    private var requestSettled: Bool {
+        guard let revision = session.library?.revision, episodes?.requestChildren(for: revision) != nil else { return false }
+        return requests?.status.availability != nil
+    }
+
+    private var authorizedSeries: (episodes: MacSeriesEpisodes, revision: UUID)? {
+        guard item.kind == .series, let episodes, item.locallyValidatedPlayableSource, !item.opensExternalSource,
+              item.sourceAccountID == library.account.id, let root = session.library,
+              root.source(library.account.id) === library, session.profileID == library.profileID, library.authorized,
+              library.discoveryScope.allows(accountID: library.account.id, libraryID: item.libraryID) else { return nil }
+        return (episodes, root.revision)
+    }
+
+    @ViewBuilder private var request: some View {
+        if let (episodes, revision) = authorizedSeries, !item.isPersonalVideo,
+           let discovery = library.viewer.discovery, let scope = discovery.audience,
+           scope.accounts.contains(library.account.id), discovery.seer.hasRequestDestination,
+           discovery.seer.hasRequestIdentity(for: item) {
+            if !episodes.catalogFailed {
+                MacRequestAction(discovery: discovery, item: item,
+                                 children: episodes.requestChildren(for: revision), episodes: episodes, pageState: requests)
+                    .id(scope)
+            }
+        }
+    }
+
+    @ViewBuilder private var download: some View {
         if item.kind == .series {
-            if let episodes, item.locallyValidatedPlayableSource, !item.opensExternalSource,
-               item.sourceAccountID == library.account.id, let root = session.library,
-               root.source(library.account.id) === library, session.profileID == library.profileID, library.authorized,
-               library.discoveryScope.allows(accountID: library.account.id, libraryID: item.libraryID) {
-                if let downloads = library.downloads, downloads.canSave {
-                    MacDownloadAction(downloads: downloads, item: item, version: nil, seriesModel: episodes)
-                        .id(item.stablePresentationID)
-                        .padding(.trailing, MacHeroButton.spacing)
-                }
-                if !item.isPersonalVideo, let children = episodes.requestChildren(for: root.revision),
-                   let discovery = library.viewer.discovery, let scope = discovery.audience,
-                   scope.accounts.contains(library.account.id), discovery.seer.hasRequestDestination,
-                   discovery.seer.hasRequestIdentity(for: item) {
-                    MacRequestAction(discovery: discovery, item: item, children: children, episodes: episodes)
-                        .id(scope)
-                }
+            if let (episodes, _) = authorizedSeries, let downloads = library.downloads, downloads.canSave {
+                MacDownloadAction(downloads: downloads, item: item, version: nil, seriesModel: episodes)
+                    .id(item.stablePresentationID)
+                    .padding(.trailing, MacHeroButton.spacing)
             }
         } else if let root = session.library,
                   let target = MacProviderActionTarget(item: item, root: root, session: session,
@@ -305,31 +324,46 @@ struct MacDetailActions: View {
 }
 
 struct MacDetailCredits: View {
+    private static let width: CGFloat = 112
     let owner: MacLibrary
     let credits: [MediaPersonCredit]
+    var loading = false
     @Environment(\.locale) private var locale
 
     var body: some View {
-        if !credits.isEmpty {
-            MacBrowseLinks(key: \MacPersonRoute.linkID) { focus, open in
-                MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: 112) { width in
-                    ForEach(credits) { credit in
-                        let person = credit.person
-                        MacPersonLink(route: MacPersonRoute(person: person, owner: owner), focus: focus, open: open) {
-                            VStack(spacing: 6) {
-                                MacPersonPortrait(person: person, size: width).padding(.bottom, 4)
+        VStack(spacing: 0) {
+            if loading {
+                MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: Self.width,
+                            loadingCard: .init(layout: .person)) { _ in EmptyView() }
+                    .transition(.identity)
+            } else {
+                rail.transition(.identity)
+            }
+        }
+        .modifier(MacCardArrival(loaded: !loading))
+    }
+
+    private var rail: some View {
+        MacBrowseLinks(key: \MacPersonRoute.linkID) { focus, open in
+            MacCardRail(title: Text("Cast & Crew"), customTitle: nil, preferredWidth: Self.width) { width in
+                ForEach(credits) { credit in
+                    let person = credit.person
+                    MacPersonLink(route: MacPersonRoute(person: person, owner: owner), focus: focus, open: open) {
+                        VStack(spacing: 6) {
+                            MacPersonPortrait(person: person, size: width).padding(.bottom, 4)
+                            MacPersonCaption {
                                 Text(verbatim: person.name).font(.body.weight(.medium)).lineLimit(2).help(person.name)
-                                let caption = credit.caption(locale: locale)
-                                Text(verbatim: caption ?? " ").font(.body).foregroundStyle(.secondary)
-                                    .lineLimit(2, reservesSpace: true).help(caption ?? person.name)
-                                    .accessibilityHidden(caption == nil)
+                                if let caption = credit.caption(locale: locale) {
+                                    Text(verbatim: caption).font(.body).foregroundStyle(.secondary).lineLimit(2).help(caption)
+                                }
                             }
-                            .frame(width: width)
-                            .padding(.vertical, 5)
-                            .multilineTextAlignment(.center)
-                            .contentShape(.rect)
-                            .accessibilityElement(children: .combine)
+                            .macCardDetail { MacPersonCaptionPlaceholder() }
                         }
+                        .frame(width: width)
+                        .padding(.vertical, 5)
+                        .multilineTextAlignment(.center)
+                        .contentShape(.rect)
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -403,7 +437,8 @@ struct MacDetailToolbarSpacer: ToolbarContent {
 
 struct MacDetail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    static let revealAnimation = Animation.easeInOut(duration: 0.18)
+    static let revealAnimation = Animation.easeInOut(duration: 0.3)
+    @Environment(\.macDetailCreditsDeadline) private var creditsDeadline
     private var reveal: Animation? { reduceMotion ? nil : Self.revealAnimation }
     static let pageInset = MacRailLayout.inset
     let library: MacLibrary
@@ -413,6 +448,7 @@ struct MacDetail: View {
     @State private var resolved: MediaItem?
     @State private var children: [MediaItem] = []
     @State private var episodes = MacSeriesEpisodes()
+    @State private var requests = MacRequestState()
     @State private var failure: LocalizedStringResource?
     @State private var updating = false
     @State private var versionID: String?
@@ -422,8 +458,22 @@ struct MacDetail: View {
     @State private var versionError = false
     @State private var quality: StreamingQuality?
     @State private var extras: [MediaExtra] = []
+    @State private var heroRevealed = false
+    @State private var credits: [MediaPersonCredit]?
+    @State private var people: [MediaPerson] = []
+    @State private var heroText: MediaItem?
+    @State private var textSettled = false
+    @State private var resolvedTarget: MediaItem?
+    @State private var targetSettled = false
+    @State private var schedule: SeriesScheduleRecord?
     @Environment(\.locale) private var locale
     @Environment(MacSession.self) private var session
+
+    private struct TargetRequest: Equatable {
+        let id: String?
+        let revision: UUID?
+        let playing: Bool
+    }
 
     private var versions: [MediaVersion] {
         PlayerVersionSelection.versions(for: heroItem)
@@ -432,7 +482,9 @@ struct MacDetail: View {
     @ViewBuilder private func detailRows(for resolved: MediaItem, extras: [MediaExtra], version: MediaVersion?) -> some View {
         MacDetailChildren(library: library, subject: resolved, items: children, episodes: episodes)
         if !session.spoilers.shouldHideText(for: resolved) {
-            MacDetailCredits(owner: library, credits: resolved.detailCredits)
+            if !(credits ?? resolved.detailCredits).isEmpty {
+                MacDetailCredits(owner: library, credits: credits ?? [], loading: credits == nil)
+            }
             if !extras.isEmpty { MacDetailExtras(extras: extras) }
             if library.hero.allowsDiscovery, session.viewer?.related.enabled == true, resolved.kind == .movie || resolved.kind == .series {
                 MacRelatedTitles(owner: library, item: resolved)
@@ -447,6 +499,12 @@ struct MacDetail: View {
 
     private var heroItem: MediaItem {
         PlayerVersionSelection.item(opened: resolved ?? item, resolved: inventory, authoritativeVersions: true)
+    }
+
+    private var shownHero: MediaItem {
+        var item = heroItem.keepingHeroText(of: heroText)
+        if credits != nil { item.people = people }
+        return item
     }
 
     var body: some View {
@@ -468,19 +526,28 @@ struct MacDetail: View {
             let sameCopy = media.id == item.id && media.sourceAccountID == library.account.id && item.sourceAccountID == library.account.id
             return media.taggingLibrary(media.libraryID ?? (sameCopy ? item.libraryID : nil))
         }
+        let opened = subject ?? item
+        let requested = opened.kind == .series && opened.sourceAccountID == library.account.id ? opened : nil
         let actions = subject.map { media in
             MacDetailActions(
                 library: library, item: media,
                 downloadVersion: downloadVersion,
                 trailer: session.spoilers.shouldHideText(for: media) ? nil : visibleExtras.first { $0.kind == .trailer }?.playbackItem,
                 versions: versions, checkedVersions: inventory != nil, versionID: $versionID, quality: selectedQuality,
-                loadingVersions: $loadingVersions, update: update, episodes: episodes, serverPicker: serverPicker
+                loadingVersions: $loadingVersions, update: update, episodes: episodes, requests: requests, serverPicker: serverPicker
             )
         }
+        let known = subject.flatMap { MacHeroPlayback.knownTarget(for: $0, session: session) }
+        let next = known == nil || known?.id == resolvedTarget?.id ? resolvedTarget : known
+        let awaitingDetail = resolved == nil && failure == nil
+        let awaitingTarget = subject?.kind.needsPlaybackTargetResolution == true && next == nil && !targetSettled
         return ScrollView {
             VStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
-                MacHero(item: heroItem, detail: true, detailWidth: width, version: selectedVersion, quality: quality, detailActions: actions,
-                        awaitingDetail: resolved == nil && failure == nil, ambientEnabled: resolved != nil)
+                MacHero(item: shownHero, detail: true, detailWidth: width, version: selectedVersion, quality: quality, detailActions: actions,
+                        awaitingDetail: awaitingDetail, awaitingContent: awaitingDetail || awaitingTarget,
+                        awaitingText: !textSettled && failure == nil, awaitingCredits: credits == nil && failure == nil, playTarget: next,
+                        scheduleLine: schedule.flatMap { SeriesUpcoming.heroLine(for: $0) },
+                        onReveal: { heroRevealed = true }, ambientEnabled: resolved != nil)
                     .contextMenu {
                         if let subject {
                             let current = { @MainActor [session, library] in session.library?.source(subject.sourceAccountID) === library }
@@ -509,7 +576,11 @@ struct MacDetail: View {
                 if versionError { Text("Couldn't load versions").padding(.horizontal, Self.pageInset) }
                 VStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
                     if let resolved = subject {
-                        detailRows(for: resolved, extras: visibleExtras, version: selectedVersion)
+                        Group {
+                            detailRows(for: resolved, extras: visibleExtras,
+                                       version: selectedVersion ?? next.flatMap { PlayerVersionSelection.versions(for: $0).first })
+                        }
+                        .transition(.opacity.combined(with: .offset(y: MacHeroEntrance.rise)))
                     }
                     if let failure {
                         HStack {
@@ -523,7 +594,41 @@ struct MacDetail: View {
                 .animation(subject == nil ? nil : reveal, value: subject != nil)
                 .animation(children.isEmpty ? nil : reveal, value: children.isEmpty)
                 .animation(visibleExtras.isEmpty ? nil : reveal, value: visibleExtras.isEmpty)
+                .animation(credits == nil ? nil : reveal, value: credits == nil)
+                .modifier(MacHeroEntrance())
+                .environment(\.macHeroRevealed, heroRevealed)
             }.padding(.bottom, 28)
+        }
+        .task(id: TargetRequest(id: subject?.id, revision: session.library?.revision, playing: session.player != nil)) {
+            guard let subject, subject.kind.needsPlaybackTargetResolution, session.player == nil else { return }
+            var target: MediaItem?
+            do { target = try await MacHeroPlayback.target(for: subject, session: session, detail: true) }
+            catch where error is CancellationError || Task.isCancelled { return }
+            catch { PlozzLog.networking.error("Unable to find the next episode for a title page.") }
+            guard !Task.isCancelled else { return }
+            let previous = resolvedTarget
+            if target?.id == previous?.id, target?.versions.isEmpty == true, let previous {
+                target?.versions = previous.versions
+                target?.mediaInfo = previous.mediaInfo
+            }
+            resolvedTarget = target
+            targetSettled = true
+            guard let target, MacHeroCopy.formats(for: target, version: nil).isEmpty,
+                  let full = try? await library.detail(for: target), !Task.isCancelled else { return }
+            resolvedTarget?.versions = full.versions
+            resolvedTarget?.mediaInfo = full.mediaInfo
+        }
+        .task(id: subject.map { MetadataQuery($0).seriesScoped.enrichmentCacheKey }) {
+            guard let subject else { return }
+            let record = await session.metadata.schedule(for: subject, in: session)
+            if !Task.isCancelled { schedule = record }
+        }
+        .onChange(of: heroRevealed && resolved != nil) { _, shown in
+            if shown { heroText = resolved?.keepingHeroText(of: heroText) }
+        }
+        .task(id: resolved?.id) {
+            guard let resolved, credits == nil, (try? await Task.sleep(for: creditsDeadline)) != nil, credits == nil else { return }
+            showWithoutReordering(resolved)
         }
         .detailInventoryPreparation(prepareFile: session.preparePlaybackFile) {
             guard let subject, !session.switchingProfile, !session.offlineMode, !session.busy,
@@ -542,6 +647,7 @@ struct MacDetail: View {
             }
             return root.discoveryScope.allows(accountID: library.account.id, libraryID: subject.libraryID)
         }
+        .modifier(MacRequestStatusCheck(state: requests, discovery: library.viewer.discovery, item: requested))
         .task(id: session.library?.revision) {
             failure = nil
             do {
@@ -549,8 +655,15 @@ struct MacDetail: View {
                 try Task.checkCancellation()
                 resolved = full
                 async let membership: Void = refreshMembership(full)
-                async let enrichment = session.metadata.enrich(full, owner: library, session: session, language: locale.identifier)
-                guard full.locallyValidatedPlayableSource else { await membership; return }
+                if DetailMetadataResolver.missingFields(in: full).isDisjoint(with: DetailMetadataResolver.creditFields) { showWithoutReordering(full) }
+                if !DetailMetadataResolver.awaitsText(for: full) { settleText(full) }
+                async let enrichment = enriched(full)
+                guard full.locallyValidatedPlayableSource else {
+                    showWithoutReordering(full)
+                    settleText(full)
+                    await membership
+                    return
+                }
                 if [.folder, .collection, .playlist].contains(full.kind) {
                     let results = try await provider.children(of: full.id)
                     try Task.checkCancellation()
@@ -562,12 +675,7 @@ struct MacDetail: View {
                     extras = MediaExtra.ordered(videos.map { $0.taggingSource(library.account.id) })
                 }
                 await membership
-                let enriched = await enrichment
-                guard !Task.isCancelled, session.library?.source(library.account.id) === library, library.authorized,
-                      session.viewer === library.viewer, !session.switchingProfile,
-                      session.library?.discoveryScope.allows(accountID: library.account.id, libraryID: full.libraryID ?? item.libraryID) == true,
-                      resolved?.id == full.id else { return }
-                var display = enriched
+                guard var display = await enrichment, resolved?.id == full.id else { return }
                 display.isFavorite = resolved?.isFavorite ?? full.isFavorite
                 resolved = display
             } catch {
@@ -575,6 +683,33 @@ struct MacDetail: View {
             }
         }
 
+    }
+
+    private func enriched(_ full: MediaItem) async -> MediaItem? {
+        let result = await session.metadata.enrich(full, owner: library, session: session, language: locale.identifier) { described in
+            if resolved?.id == full.id { settleText(described) }
+        } onCredits: { credited in
+            if resolved?.id == full.id { showWithoutReordering(credited) }
+        }
+        guard !Task.isCancelled, session.library?.source(library.account.id) === library, library.authorized,
+              session.viewer === library.viewer, !session.switchingProfile,
+              session.library?.discoveryScope.allows(accountID: library.account.id, libraryID: full.libraryID ?? item.libraryID) == true,
+              resolved?.id == full.id else { return nil }
+        showWithoutReordering(result)
+        settleText(result)
+        return result
+    }
+
+    private func settleText(_ item: MediaItem) {
+        heroText = item.keepingHeroText(of: heroText)
+        textSettled = true
+    }
+
+    private func showWithoutReordering(_ item: MediaItem) {
+        let shown = credits ?? [], next = item.detailCredits
+        guard next.count >= shown.count, zip(shown, next).allSatisfy({ $0.id == $1.id }) else { return }
+        credits = next
+        people = item.people
     }
 
     private func refreshMembership(_ item: MediaItem) async {

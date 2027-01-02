@@ -1083,15 +1083,15 @@ final class MacSettingsPolishTests: XCTestCase {
         defer { window.close() }
         _ = try await renderedPoint("Trailer volume", in: host, capture: "Trailer-volume-Mac")
         let trailer = session.ambient.trailer
-        XCTAssertEqual(trailer.player.volume, 0.42, accuracy: 0.001)
+        XCTAssertEqual(trailer.volume, 0.42, accuracy: 0.001)
         trailer.setMuted(true)
         viewer.heroBackground.settings.trailerVolume = .init(0.13)
         let deadline = ContinuousClock.now + .seconds(2)
-        while trailer.player.volume != 0.13, ContinuousClock.now < deadline {
+        while trailer.volume != 0.13, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertEqual(trailer.player.volume, 0.13, accuracy: 0.001)
-        XCTAssertTrue(trailer.player.isMuted)
+        XCTAssertEqual(trailer.volume, 0.13, accuracy: 0.001)
+        XCTAssertTrue(trailer.isMuted)
         XCTAssertEqual(viewer.themeMusic.settings.volume, .default)
     }
 

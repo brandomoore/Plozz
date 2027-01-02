@@ -128,6 +128,18 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertNil(store.activeAccountIDs(forProfile: "unknown"))
     }
 
+    func testRepeatedProfileReadsSeeChangesMadeElsewhere() throws {
+        let secure = InMemorySecureStoringDouble()
+        let reader = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        let writer = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        writer.saveProfiles([Profile(id: "one", name: "One")])
+        XCTAssertEqual(try reader.readProfiles().map(\.name), ["One"])
+        writer.saveProfiles([Profile(id: "one", name: "Renamed"), Profile(id: "two", name: "Two")])
+        XCTAssertEqual(try reader.readProfiles().map(\.name), ["Renamed", "Two"])
+        try secure.setString("not json", for: "com.plozz.profiles.v1")
+        XCTAssertThrowsError(try reader.readProfiles())
+    }
+
     func testThrowingMembershipReadDistinguishesAbsenceEmptyAndCorruption() throws {
         let secure = InMemorySecureStoringDouble()
         let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
@@ -590,12 +602,22 @@ final class ProfilesModelTests: XCTestCase {
         let secure = InMemorySecureStoringDouble()
         let model = ProfilesModel(store: ProfileStore(defaults: defaults, secureStore: secure))
         model.seedDefaultProfileIdentity(name: "Original", avatarImageURL: nil)
+        let navigation = NavigationLibraryLayoutStore(defaults: defaults, namespace: model.activeNamespace)
+        let layout = NavigationLibraryLayout(order: [NavigationLibraryLayout.searchKey, NavigationLibraryLayout.homeKey])
+        navigation.save(layout)
+        let second = model.add(name: "Other")
+        let style = NavigationStyleSettingsStore(defaults: defaults, namespace: second.id)
+        style.save(.sidebar)
         let before = model.profiles
         secure.failRemovals = true
         XCTAssertThrowsError(try model.resetToPristineDefaultAfterSyncErasure())
         XCTAssertEqual(model.profiles, before)
+        XCTAssertEqual(navigation.load(), layout)
+        XCTAssertEqual(style.load(), .sidebar)
         secure.failRemovals = false
         try model.resetToPristineDefaultAfterSyncErasure()
+        XCTAssertEqual(navigation.load(), .default)
+        XCTAssertEqual(style.load(), .default)
         XCTAssertEqual(model.profiles.count, 1)
         XCTAssertEqual(model.profiles.first?.name, "Me")
         let reloaded = ProfilesModel(store: ProfileStore(defaults: defaults, secureStore: secure))

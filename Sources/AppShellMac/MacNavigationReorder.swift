@@ -130,10 +130,10 @@ final class MacNavigationReorder: MacRowReorder<String> {
         let order = plan.sections.enabled
         guard let index = order.firstIndex(of: key), let rowFrame = sidebarFrames[destination],
               let table = grip.enclosingScrollView?.documentView as? NSTableView,
-              plan.visible.reduce(0, { $0 + $1.tableRowCount }) == table.numberOfRows else { return }
+              plan.visible.reduce(0, { $0 + $1.rows.count }) == table.numberOfRows else { return }
         var start = 0
         let slots = plan.visible.prefix(order.count).map { item in
-            let count = item.tableRowCount
+            let count = item.rows.count
             defer { start += count }
             return table.rect(ofRow: start).union(table.rect(ofRow: start + count - 1))
         }
@@ -258,6 +258,7 @@ struct MacRowLift<Key: Hashable, Label: View>: ViewModifier {
     let reorder: MacRowReorder<Key>
     @ViewBuilder let label: (Key) -> Label
     @Environment(\.themePalette) private var palette
+    @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.controlActiveState) private var active
 
     func body(content: Content) -> some View {
@@ -266,14 +267,10 @@ struct MacRowLift<Key: Hashable, Label: View>: ViewModifier {
                 if let lift = reorder.lift {
                     GeometryReader { proxy in
                         let bounds = proxy.frame(in: .global)
-                        let shape = RoundedRectangle(cornerRadius: 9)
                         label(lift.key)
                             .frame(width: lift.frame.width, height: lift.frame.height, alignment: .leading)
                             .background {
-                                shape.fill(palette.opaqueGradientSurface.fill)
-                                    .overlay { shape.fill(palette.primaryText.opacity(0.15)) }
-                                    .overlay { shape.strokeBorder(palette.cardBorder) }
-                                    .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
+                                surface(RoundedRectangle(cornerRadius: 9))
                                     .padding(.horizontal, -6)
                             }
                             .position(x: lift.frame.midX - bounds.minX,
@@ -285,6 +282,18 @@ struct MacRowLift<Key: Hashable, Label: View>: ViewModifier {
             }
             .onChange(of: active) { if active == .inactive { reorder.cancel() } }
             .onDisappear { reorder.cancel() }
+    }
+
+    @ViewBuilder
+    private func surface(_ shape: RoundedRectangle) -> some View {
+        if #available(macOS 26, *), !opaque {
+            Color.clear.glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(palette.opaqueGradientSurface.fill)
+                .overlay { shape.fill(palette.primaryText.opacity(0.15)) }
+                .overlay { shape.strokeBorder(palette.cardBorder) }
+                .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
+        }
     }
 }
 

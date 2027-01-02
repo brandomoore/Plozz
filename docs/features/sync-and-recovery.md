@@ -7,7 +7,8 @@ your TV and phone but choose a different card size on each.
 ## Sub-features
 
 - `sync-profiles` Keep profiles, selected sources, [Watchlist](watchlist.md) and personal settings like Home layout, theme and playback preferences in sync.
-- `sync-local` Keep a different display size, navigation style or season picker for the same profile on different devices.
+- `sync-navigation` Sync [app navigation](navigation.md#app-navigation) within each device family: Apple TV, iPhone, iPad or Mac.
+- `sync-local` Keep a different display size or season picker for the same profile on different devices.
 - `sync-connections` Restore supported sign-ins with permission and reconnect servers that still need a login.
 - `sync-setup` Send setup directly to another device without turning on ongoing iCloud Sync.
 - `sync-recovery` Check sync status, retry a sync or recover from the cloud copy.
@@ -38,6 +39,12 @@ second profile's color and both display sizes should stay unchanged.
 
 Restore the original color from the second device and check that it
 returns automatically on the first. Restore both display sizes.
+
+For navigation, use two devices of the same family and one of another.
+Move, rename and hide a shortcut. On Apple TV, also change the navigation
+style and leave Settings. Only the matching device and profile should
+follow. Reset the order on the second device and check the first keeps
+the custom name. Restore the original choices.
 
 ## Gotchas
 

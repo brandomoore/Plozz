@@ -234,6 +234,7 @@ struct PlozziOSHomeView: View {
     @State private var heroItems: [MediaItem] = []
     /// Keep both visible slides in place while a swipe is in progress.
     @State private var heroPinnedItemIDs: Set<String> = []
+    @State private var heroRetainedItemIDs: Set<String> = []
     /// An explicit settings change starts a new lineup instead of merging into the old one.
     @State private var heroCuratedConfiguration: HeroConfigurationKey?
     @State private var heroCompletedLoadKey: HeroCurationLoadKey?
@@ -527,6 +528,7 @@ struct PlozziOSHomeView: View {
         .onChange(of: appModel.settings.homeVisibility.visibility.disabledKeys) { _, disabled in
             heroOpeningKey = nil
             heroPinnedItemIDs = []
+            heroRetainedItemIDs = []
             heroRetainedMisses = [:]
             let settings = appModel.settings.hero.effectiveSettings
             heroItems = HeroDiscoveryStatus.retainingRequestStatus(
@@ -926,7 +928,10 @@ struct PlozziOSHomeView: View {
                     onRefreshSeasonRequests: {
                         await refreshHeroSeasonAvailability(for: $0)
                     },
-                    onPinnedItemsChanged: { heroPinnedItemIDs = $0 },
+                    onPinnedItemsChanged: { pinned in
+                        heroPinnedItemIDs = pinned
+                        heroRetainedItemIDs.formUnion(pinned)
+                    },
                     onItemExposed: { viewModel.recordHeroExposure($0) },
                     exposureScopeID: ObjectIdentifier(viewModel),
                     identityIndexRevision: discoveryIdentityRevision,
@@ -1012,7 +1017,7 @@ struct PlozziOSHomeView: View {
                             )
                         }
                     case let .releases(releases):
-                        let row = UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
+                        let row = UpcomingHomeRow(title: presentation.choice.displayName, releases: releases, model: viewModel.upcoming,
                                                   layout: presentation.appearance.style, spoilers: appModel.settings.spoilers.settings) {
                             showingUpcoming = true
                         }
@@ -1134,10 +1139,16 @@ struct PlozziOSHomeView: View {
 
     private func heroRequestReadiness(for item: MediaItem) -> PlozziOSHeroRequest.Readiness {
         if appModel.isOfflineMode || viewModel.rowFailures[.libraries] != nil { return .unavailable }
+        if item.kind == .series,
+           heroSeasonRequestContext == appModel.plozziOSSeasonRequestContextID,
+           heroSeasonRequestStates[heroSeasonRequestKey(for: item)]?.availability != nil {
+            return .ready
+        }
+        if item.kind == .movie, featuredStatusKey.isActive, completedStatusKey == featuredStatusKey {
+            return confirmedStatusIDs.contains(item.id) ? .ready : .unavailable
+        }
         guard viewModel.hasCompletedLiveLoad, heroCompletedLoadKey != nil else { return .checking }
         guard heroHasCompletedLiveCuration else { return .unavailable }
-        // Launch snapshots clear Seerr status to .unknown. Only a live reply
-        // distinguishes an untracked movie from a failed or pending lookup.
         guard item.kind == .movie, featuredStatusKey.isActive,
               heroItems.contains(where: { $0.id == item.id && $0.availability != nil }) else { return .ready }
         guard completedStatusKey == featuredStatusKey else { return .checking }
@@ -1515,6 +1526,7 @@ struct PlozziOSHomeView: View {
         heroSupportingIndex.reset()
         heroCandidatePool = .empty
         heroPinnedItemIDs = []
+        heroRetainedItemIDs = []
         heroRetainedMisses = [:]
         heroCompletedLoadKey = nil
         heroOpeningKey = nil
@@ -1777,12 +1789,11 @@ struct PlozziOSHomeView: View {
             : []
         let merge: HeroLiveMerge.Outcome
         if isLaunchCuration {
-            // Do not give stale launch titles the retention grace used for live refreshes.
             merge = HeroLiveMerge.replaceLaunchSnapshot(
-                showing: heroItems,
+                showing: sourceEligibility.filtering(heroItems),
                 fresh: sourceEligibility.filtering(curated),
                 limit: settings.maxItems,
-                pinnedItemIDs: heroPinnedItemIDs,
+                pinnedItemIDs: heroPinnedItemIDs.union(heroRetainedItemIDs),
                 freshIsAuthoritative: freshIsAuthoritative
             )
             if !merge.items.isEmpty || freshIsAuthoritative {
@@ -1794,7 +1805,7 @@ struct PlozziOSHomeView: View {
                 showing: showing,
                 fresh: curated,
                 limit: settings.maxItems,
-                pinnedItemIDs: heroPinnedItemIDs,
+                pinnedItemIDs: heroPinnedItemIDs.union(heroRetainedItemIDs),
                 misses: foldsIntoLoadedSet ? heroRetainedMisses : [:],
                 freshIsAuthoritative: freshIsAuthoritative,
                 preservesPinnedItems: true,

@@ -277,7 +277,7 @@ let package = Package(
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "f9bd574606d80a753a5c731342c781aabe5f10ea",
+            revision: "4d5d7e8dadf9c0aaa79518fae39562933c28e5f7",
             traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision
@@ -366,7 +366,7 @@ let package = Package(
         .target(
             name: "EngineTransport",
             dependencies: [
-                "CoreModels", "CoreNetworking", "MediaTransportCore", "SongRecognitionKit",
+                "CoreModels", "CoreNetworking", "MediaTransportCore", "SongRecognitionKit", "SharedRendering",
                 .product(name: "AetherEngine", package: "AetherEngine")
             ]
         ),
@@ -1245,7 +1245,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TraktServiceTests",
-            dependencies: ["TraktService", "CoreTrackerAuth", "CoreModels", "CoreNetworking", "TestSupportNetworking"]
+            dependencies: ["TraktService", "CoreTrackerAuth", "CoreModels", "CoreNetworking", "TestSupportNetworking", "TestSupportPerformance"]
         ),
         .testTarget(
             name: "WetrakrServiceTests",
@@ -1286,6 +1286,7 @@ let package = Package(
         .testTarget(
             name: "FeatureHomeTests",
             dependencies: [
+                "EngineTransport",
                 "FeatureHome",
                 "FeatureHomeCore",
                 "SharedRendering",
@@ -1297,7 +1298,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureHomeCoreTests",
-            dependencies: ["FeatureHomeCore", "SharedRendering", "CoreModels", "MetadataKit", "ProviderJellyfin",
+            dependencies: ["FeatureHomeCore", "SharedRendering", "EngineTransport", "CoreModels", "MetadataKit", "ProviderJellyfin",
                            "CoreNetworking", "TestSupportPerformance", "TestSupportContentRefresh"]
         ),
         .testTarget(

@@ -2,6 +2,48 @@ import XCTest
 
 @MainActor
 final class PhysicalSubtitleInputTests: XCTestCase {
+    func testCaptureSubtitlePlayback() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let address = env["PLOZZ_SYNC_STREAM"], let url = URL(string: address),
+              url.scheme == "http", url.host != nil, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else {
+            throw XCTSkip("Requires a private credential-free subtitle probe relay.")
+        }
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--stream-sync-probe"]
+        app.launchEnvironment["PLOZZ_SYNC_STREAM"] = address
+        app.launchEnvironment["PLOZZ_SYNC_SCREENS"] = "1"
+        app.launchEnvironment["PLOZZ_SYNC_HDR"] = env["PLOZZ_SYNC_HDR"]
+        app.launchEnvironment["PLOZZ_SYNC_AUTO_CROP"] = env["PLOZZ_SYNC_AUTO_CROP"]
+        app.launchEnvironment["PLOZZ_SYNC_RATE"] = env["PLOZZ_SYNC_RATE"]
+        app.launch()
+        defer { app.terminate() }
+        let playing = app.descendants(matching: .any)["subtitle-probe-playing"]
+        guard playing.waitForExistence(timeout: 40) else {
+            return XCTFail("No advancing subtitle probe video in the foreground")
+        }
+        let route = try XCTUnwrap(playing.value as? String)
+        print("PLZREMOTE_SUBTITLE route=\(route)")
+        let first = Int(env["PLOZZ_SYNC_FIRST_MS"] ?? "") ?? 3000
+        let interval = Int(env["PLOZZ_SYNC_INTERVAL_MS"] ?? "") ?? 1000
+        let count = Int(env["PLOZZ_SYNC_COUNT"] ?? "") ?? 18
+        guard (0...60000).contains(first), (500...5000).contains(interval),
+              (1...80).contains(count), first + interval * (count - 1) <= 75000 else {
+            return XCTFail("Invalid subtitle capture window")
+        }
+        let start = ContinuousClock.now
+        for index in 0..<count {
+            let milliseconds = first + index * interval
+            try await ContinuousClock().sleep(until: start + .milliseconds(milliseconds))
+            guard app.state == .runningForeground else { return XCTFail("Playback left the foreground") }
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            let elapsed = start.duration(to: .now).components
+            image.name = "subtitle-\(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)"
+            image.lifetime = .keepAlways
+            add(image)
+        }
+    }
+
     func testObserveExistingSubtitleEditor() throws {
         guard ProcessInfo.processInfo.environment["PLOZZ_SUBTITLE_EXISTING_APP"] == "1" else {
             throw XCTSkip("Requires an explicitly selected physical TV and its already-running Plozz app.")

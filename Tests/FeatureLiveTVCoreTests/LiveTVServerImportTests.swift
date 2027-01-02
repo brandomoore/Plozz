@@ -879,6 +879,7 @@ final class LiveTVServerImportTests: XCTestCase {
         )
         let model = LiveTVModel(now: now, channels: [])
         await imports.restoreCachedServerCatalogs(into: model)
+        XCTAssertEqual(model.preparedInstallCount, 1, "A saved lineup must be built off the main actor.")
         let restored = model.channels
 
         await imports.reloadServers(into: model, forceRefresh: false)

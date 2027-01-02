@@ -1726,6 +1726,25 @@ public final class MacSession {
         return owner.contextID == playbackOwner.activation && owner.authorized && profileID == owner.profileID
     }
 
+    private func performRemote(_ command: RemotePlaybackCommand, on player: MacPlayer) -> Bool {
+        guard acceptsPlaybackCommands(for: player) else { return false }
+        switch command {
+        case .play, .pause:
+            do { try player.setPlaying(command == .play) } catch { return false }
+            return true
+        case .togglePlayPause:
+            guard player.canToggle else { return false }
+            player.toggle()
+            return true
+        case .stop:
+            closePlayer()
+            return true
+        case .seek(let position): return player.seek(position) != nil
+        case .skip(let forward): return forward ? player.skipForward() : player.skipBackward()
+        case .next, .previous: return false
+        }
+    }
+
     private func present(_ player: MacPlayer, selectedItem: MediaItem?, owner: MacLibrary? = nil) {
         if let trackers, let owner {
             player.onPlaybackReport = trackers.reporter(for: owner)
@@ -1739,6 +1758,10 @@ public final class MacSession {
         }
         if !player.isMusic {
             player.deviceDefaults = defaults
+            player.onRemoteCommand = { [weak self, weak player] command in
+                guard let self, let player else { return false }
+                return performRemote(command, on: player)
+            }
             player.preferences = viewer?.playback
             if let viewer {
                 let memory = viewer.trackMemory(accountID: owner?.account.id ?? selectedItem?.sourceAccountID)

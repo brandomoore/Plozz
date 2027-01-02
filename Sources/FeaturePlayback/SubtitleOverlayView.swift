@@ -18,9 +18,7 @@ public struct SubtitleOverlayView: View {
     public var sourceVideoAspectRatio: Double?
     public var controlsFrame: CGRect?
     public var controlsFrames: [CGRect]
-    #if os(tvOS)
     var retainsDialogueView = false
-    #endif
 
     public init(
         primary: [SubtitleCue],
@@ -65,7 +63,6 @@ public struct SubtitleOverlayView: View {
             )
             ZStack {
                 bitmapLayer(in: rect, bounds: CGRect(origin: .zero, size: geo.size), controls: controls)
-                #if os(tvOS)
                 if retainsDialogueView, isHDR, style.positionReference == .screen, style.verticalAnchor == .bottom,
                    !secondaryActive, controlsFrames.isEmpty, controlsFrame == nil, rect.height > 0,
                    rect.maxY > 0, rect.maxY < geo.size.height,
@@ -74,9 +71,6 @@ public struct SubtitleOverlayView: View {
                 } else {
                     textLayer(in: geo.size, videoRect: rect, controls: controls)
                 }
-                #else
-                textLayer(in: geo.size, videoRect: rect, controls: controls)
-                #endif
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -113,7 +107,6 @@ public struct SubtitleOverlayView: View {
 
     // MARK: - Text cues (primary + secondary)
 
-    #if os(tvOS)
     private func letterboxDialogue(in size: CGSize, videoBottom: CGFloat) -> some View {
         let text: SubtitleText
         if case let .text(active)? = primary.first?.body { text = active } else { text = SubtitleText("") }
@@ -125,7 +118,27 @@ public struct SubtitleOverlayView: View {
         )
         .frame(width: size.width, height: size.height)
     }
-    #endif
+
+    static func dialogueImage(_ text: SubtitleText, style: SubtitleStyle, in bounds: CGRect,
+                              scale: CGFloat) -> (SubtitleImage, CGRect)? {
+        let line = SubtitleLineView()
+        let fill = style.textColor
+        let color = Color(.sRGB, red: fill.red, green: fill.green, blue: fill.blue, opacity: fill.alpha)
+        line.configure(StyledCueText(text: text, fontSize: baseFontSize * style.fontScale,
+                                     fillColor: color, style: style).renderedLine.configuration)
+        let measured = line.measure(maxWidth: bounds.width * 0.92)
+        guard measured.width > 0, measured.height > 0, measured.height <= bounds.height else { return nil }
+        line.bounds = CGRect(origin: .zero, size: measured)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: measured, format: format).image { _ in
+            line.draw(line.bounds)
+        }
+        guard let cgImage = image.cgImage else { return nil }
+        let rect = LetterboxDialogueSurface.placement(measured, in: bounds, style: style)
+        return (.init(cgImage: cgImage, normalizedRect: .zero), rect)
+    }
 
     private static let titleSafeFraction: CGFloat = 0.05
 
@@ -258,7 +271,6 @@ public struct SubtitleOverlayView: View {
     }
 }
 
-#if os(tvOS)
 private struct LetterboxDialogueSurface: UIViewRepresentable {
     final class Surface: UIView {
         let line = SubtitleLineView()
@@ -283,18 +295,21 @@ private struct LetterboxDialogueSurface: UIViewRepresentable {
         let scale = context.environment.displayScale
         let top = ceil(videoBottom * scale) / scale
         let band = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
-        let layout = SubtitlePositionLayout(verticalPosition: style.verticalPosition, verticalAnchor: .bottom,
-                                            spacing: 0, controlsFrames: [])
         UIView.performWithoutAnimation {
             surface.line.configureDialogue(line, in: band, maxWidth: size.width * 0.92) { measured in
-                CGRect(x: screen.midX + style.horizontalOffset * (size.width * 0.25) - measured.width / 2,
-                       y: layout.blockOrigin(height: measured.height, in: screen),
-                       width: measured.width, height: measured.height)
+                Self.placement(measured, in: screen, style: style)
             }
         }
     }
+
+    static func placement(_ measured: CGSize, in screen: CGRect, style: SubtitleStyle) -> CGRect {
+        let layout = SubtitlePositionLayout(verticalPosition: style.verticalPosition, verticalAnchor: style.verticalAnchor,
+                                            spacing: 0, controlsFrames: [])
+        return CGRect(x: screen.midX + style.horizontalOffset * (screen.width * 0.25) - measured.width / 2,
+                      y: layout.blockOrigin(height: measured.height, in: screen),
+                      width: measured.width, height: measured.height)
+    }
 }
-#endif
 
 // MARK: - ASS `\an` plane → text justification
 

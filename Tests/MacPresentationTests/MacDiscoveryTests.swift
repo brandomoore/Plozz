@@ -4,6 +4,7 @@ import DiscoveryBrowseKit
 import FeatureAuthCore
 import FeatureSearchCore
 import HomeBrowseKit
+import MetadataKit
 import SharedRendering
 import SwiftUI
 import Vision
@@ -15,7 +16,8 @@ import XCTest
 @MainActor
 final class MacDiscoveryTests: XCTestCase {
     private func fixture(_ http: SeerRecordingHTTPClient, vault: SecureStore = InMemorySecureStore(),
-                         seriesArt: Data? = nil, movie: Data? = nil, provider: ProviderKind = .jellyfin) async throws -> MacSession {
+                         seriesArt: Data? = nil, movie: Data? = nil, provider: ProviderKind = .jellyfin,
+                         holdingDetails: AsyncStream<Void>? = nil, metadata: MacMetadataRuntime? = nil) async throws -> MacSession {
         let server = try LoopbackHTTPServer { request in
             if let movie {
                 let path = request.target.prefix { $0 != "?" }
@@ -49,11 +51,23 @@ final class MacDiscoveryTests: XCTestCase {
                 if request.target.contains("/SpecialFeatures") || request.target.contains("/LocalTrailers") {
                     return .json("[]")
                 }
+                if request.target.contains("/Items/Resume") || request.target.contains("/Shows/NextUp") {
+                    return .json(#"{"Items":[],"TotalRecordCount":0}"#)
+                }
                 if request.target.prefix(while: { $0 != "?" }).hasSuffix("/Users/viewer/Items/coast") {
+                    if let holdingDetails { for await _ in holdingDetails {} }
                     return .json("""
                         {"Id":"coast","Name":"Coastlines","Type":"Series","ProviderIds":{"Tmdb":"42"},
                          "Overview":"Tracing the changing edge of the sea.","ProductionYear":2025,"Genres":["Documentary"],
                          "BackdropImageTags":["wide"],"ImageTags":{"Primary":"coast"}}
+                        """)
+                }
+                if request.target.prefix(while: { $0 != "?" }).hasSuffix("/Users/viewer/Items/bay") {
+                    return .json("""
+                        {"Id":"bay","Type":"Episode","SeriesId":"coast","SeasonId":"one","ParentIndexNumber":1,"IndexNumber":1,
+                         "Name":"Hidden Bay","MediaSources":[{"Id":"bay-file","Container":"mkv","MediaStreams":[
+                         {"Index":0,"Type":"Video","Codec":"hevc","Width":3840,"Height":2160},
+                         {"Index":1,"Type":"Audio","Codec":"truehd","Channels":8}]}]}
                         """)
                 }
                 if request.target.contains("Ids=coast") {
@@ -84,7 +98,7 @@ final class MacDiscoveryTests: XCTestCase {
         let config = MacDiscovery.Configuration(connections: connections) {
             SeerService(connectionStore: InMemorySeerConnectionStore(), http: http)
         }
-        let session = MacSession(defaults: defaults, initialVolume: 0, discovery: config)
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: metadata, discovery: config)
         session.restore { AccountStore(secureStore: vault) }
         session.choosingServer = true
         let media = MediaServer(id: "test", name: "Library", baseURL: try await server.start(), provider: provider)
@@ -764,17 +778,20 @@ final class MacDiscoveryTests: XCTestCase {
         try click(sheet, at: sheet.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY)))
     }
 
-    private func seriesWindow(_ session: MacSession) throws -> NSWindow {
+    private func seriesWindow(_ session: MacSession, providerIDs: [String: String] = [:],
+                              revealDeadline: Duration = .milliseconds(400)) throws -> NSWindow {
         let root = try XCTUnwrap(session.library)
         root.viewer.related.enabled = false
         root.viewer.heroBackground.settings.trailerSources = .off
-        let show = MediaItem(id: "coast", title: "Coastlines", kind: .series, sourceAccountID: root.account.id)
+        let show = MediaItem(id: "coast", title: "Coastlines", kind: .series, providerIDs: providerIDs,
+                             sourceAccountID: root.account.id)
             .taggingLibrary("shows")
         let controller = NSHostingController(rootView: NavigationStack {
             MacDetail(library: root, item: show).background { MacPageBackground() }
         }
         .environment(session).environment(\.themePalette, .dark).environment(\.colorScheme, .dark)
         .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US"))
+        .environment(\.macDetailRevealDeadline, revealDeadline)
         .transaction { $0.disablesAnimations = true })
         controller.sizingOptions = []
         let window = NSWindow(contentViewController: controller)
@@ -909,7 +926,7 @@ final class MacDiscoveryTests: XCTestCase {
         let play = try XCTUnwrap(controlFrame("detail-hero-play", in: host))
         XCTAssertEqual(play.midY, download.midY, accuracy: 2)
         XCTAssertLessThanOrEqual(play.maxX, download.minX + 1)
-        XCTAssertLessThanOrEqual(download.maxX, frame.minX + 1)
+        XCTAssertEqual(frame.minX - download.maxX, download.minX - play.maxX, accuracy: 2)
         XCTAssertEqual(frame.midY, download.midY, accuracy: 2)
         let button = window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
         XCTAssertGreaterThan(button.y, tab.y)
@@ -977,6 +994,188 @@ final class MacDiscoveryTests: XCTestCase {
         try captureControl(await compositedFixture(window), name: "Mac-Series-Download-Only")
     }
 
+    func testLateSeriesRequestButtonJoinsBesidePlayAndReturnsImmediately() async throws {
+        let http = SeerRecordingHTTPClient()
+        let session = try await fixture(http, seriesArt: coastArtwork(), provider: .emby)
+        let root = try XCTUnwrap(session.library)
+        root.home.setEnabled(false, for: "\(root.account.id):private")
+        http.stub(pathSuffix: "/tv/42", json: """
+            {"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
+             "mediaInfo":{"status":3,"requests":[{"status":4,"seasons":[{"seasonNumber":1,"status":4}]}]}}
+            """)
+        http.suspend(pathSuffix: "/tv/42")
+        defer { http.resume(pathSuffix: "/tv/42") }
+        let window = try seriesWindow(session)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        await http.waitUntilSuspended(pathSuffix: "/tv/42")
+        _ = try await renderedPoint("Hidden Bay", in: host)
+        XCTAssertNil(controlFrame("detail-season-requests", in: host))
+        let play = try XCTUnwrap(controlFrame("detail-hero-play", in: host))
+        let watchlist = try XCTUnwrap(controlFrame("detail-watchlist", in: host))
+        http.resume(pathSuffix: "/tv/42")
+        try await waitForSeasonRequestStatus("S1 Request Failed", in: host)
+        let request = try XCTUnwrap(controlFrame("detail-season-requests", in: host))
+        XCTAssertGreaterThan(request.minX, play.maxX)
+        XCTAssertEqual(try XCTUnwrap(controlFrame("detail-hero-play", in: host)), play)
+        try await wait("Watchlist did not make room") {
+            (controlFrame("detail-watchlist", in: host)?.minX ?? 0) >= request.maxX
+        }
+        XCTAssertEqual(try XCTUnwrap(controlFrame("detail-watchlist", in: host)).width, watchlist.width, accuracy: 1)
+        try captureControl(await compositedFixture(window), name: "Mac-Series-Request-Failed")
+        window.close()
+
+        http.suspend(pathSuffix: "/tv/42", onRequestNumber: 2)
+        let reopened = try seriesWindow(session)
+        defer { reopened.close() }
+        let content = try XCTUnwrap(reopened.contentView)
+        try await waitForSeasonRequestStatus("S1 Request Failed", in: content)
+        await http.waitUntilSuspended(pathSuffix: "/tv/42")
+    }
+
+    func testSeriesRequestCheckStartsBeforeDetailsLoadAndHeroAppearsTogether() async throws {
+        let http = SeerRecordingHTTPClient()
+        let details = AsyncStream.makeStream(of: Void.self)
+        defer { details.continuation.finish() }
+        let session = try await fixture(http, seriesArt: coastArtwork(), provider: .emby, holdingDetails: details.stream)
+        http.stub(pathSuffix: "/tv/42", json: #"{"mediaInfo":{"status":2}}"#)
+        let window = try seriesWindow(session, providerIDs: ["Tmdb": "42"], revealDeadline: .seconds(60))
+        defer { window.close() }
+        try await wait("Season status waited for the title details") { http.lastSent(pathSuffix: "/tv/42") != nil }
+        let host = try XCTUnwrap(window.contentView)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(controlFrame("detail-watchlist", in: host))
+        let play = try XCTUnwrap(controlFrame("detail-hero-play", in: host))
+        let early = try await playIsPainted(play, in: window)
+        XCTAssertFalse(early, "Play appeared before the buttons beside it")
+        let hidden = try await titleBrightness(above: play, in: window)
+        details.continuation.finish()
+        try await wait("The other buttons never appeared") { self.controlFrame("detail-watchlist", in: host) != nil }
+        let deadline = ContinuousClock.now + .seconds(4)
+        var painted = try await playIsPainted(play, in: window)
+        while !painted, ContinuousClock.now < deadline { painted = try await playIsPainted(play, in: window) }
+        XCTAssertTrue(painted, "Play never joined the other buttons")
+        var title = hidden
+        while title < hidden + 0.2, ContinuousClock.now < deadline { title = try await titleBrightness(above: play, in: window) }
+        XCTAssertGreaterThan(title, hidden + 0.2, "The title was on screen before the buttons")
+        let settled = try XCTUnwrap(controlFrame("detail-hero-play", in: host))
+        XCTAssertEqual(settled.minX, play.minX)
+        XCTAssertEqual(settled.minY, play.minY, accuracy: 10, "Play moved further than its entrance")
+    }
+
+    func testPlayAppearsAloneWhenDetailsStall() async throws {
+        let details = AsyncStream.makeStream(of: Void.self)
+        defer { details.continuation.finish() }
+        let session = try await fixture(SeerRecordingHTTPClient(), seriesArt: coastArtwork(), provider: .emby, holdingDetails: details.stream)
+        let window = try seriesWindow(session)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        try await wait("Play has no place in the hero") { self.controlFrame("detail-hero-play", in: host) != nil }
+        let play = try XCTUnwrap(controlFrame("detail-hero-play", in: host))
+        let deadline = ContinuousClock.now + .seconds(4)
+        var painted = false
+        while !painted, ContinuousClock.now < deadline { painted = try await playIsPainted(play, in: window) }
+        XCTAssertTrue(painted, "A stalled server kept Play hidden")
+        XCTAssertNil(controlFrame("detail-watchlist", in: host))
+        details.continuation.finish()
+        try await wait("The other buttons never appeared") { self.controlFrame("detail-watchlist", in: host) != nil }
+        let settled = try XCTUnwrap(controlFrame("detail-hero-play", in: host))
+        XCTAssertEqual(settled.minX, play.minX)
+        XCTAssertEqual(settled.minY, play.minY, accuracy: 10, "Play moved further than its entrance")
+    }
+
+    func testSeriesPageShowsNextEpisodeUpcomingSeasonAndFileFormats() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let baseline = MetadataEnrichmentConfig(disabledSources: Set(MetadataEnrichmentConfig.defaultBaseOrder))
+        let store = SeriesScheduleStore(directory: nil)
+        let series = MediaItem(id: "coast", title: "Coastlines", kind: .series, productionYear: 2025, providerIDs: ["Tmdb": "42"])
+        let query = MetadataQuery(series).seriesScoped
+        let premiere = Date().addingTimeInterval(86_400)
+        await store.store(.init(
+            seriesKey: query.enrichmentCacheKey,
+            upcomingEpisode: .init(seriesIdentity: .external(source: "tmdb", value: "42"), seasonNumber: 3, episodeNumber: 1,
+                                   airDate: premiere, datePrecision: .dateOnly, source: .tvmaze, refreshedAt: Date()),
+            refreshedAt: Date(), refreshDueAt: .distantFuture
+        ))
+        let metadata = MacMetadataRuntime(
+            defaults: defaults, baseline: baseline,
+            schedules: .init(pipeline: MetadataEnrichmentPipeline(providers: []), store: store), acceptsOnlineLookups: true
+        )
+        let session = try await fixture(SeerRecordingHTTPClient(), seriesArt: coastArtwork(), provider: .emby, metadata: metadata)
+        let window = try seriesWindow(session)
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        _ = try await renderedPoint("Hidden Bay", in: host)
+        _ = try await renderedPoint("New season tomorrow", in: host)
+        let label = try XCTUnwrap(MediaItem(id: "bay", title: "", kind: .episode, seasonNumber: 1, episodeNumber: 1).seasonEpisodeLabel)
+        _ = try await renderedPoint(label, in: host)
+        _ = try await renderedPoint("4K", in: host)
+        XCTAssertTrue(session.library?.continuing.isEmpty == true)
+        try captureControl(await compositedFixture(window), name: "Mac-Series-Next-Episode")
+    }
+
+    private func titleBrightness(above play: CGRect, in window: NSWindow) async throws -> CGFloat {
+        let image = try await compositedFixture(window)
+        let scale = window.backingScaleFactor
+        var brightest: CGFloat = 0
+        for y in stride(from: play.maxY + 12, to: play.maxY + 150, by: 1) {
+            for x in stride(from: play.minX, to: play.minX + 180, by: 1) {
+                let color = image.colorAt(x: Int((x - window.frame.minX) * scale), y: Int((window.frame.maxY - y) * scale))
+                brightest = max(brightest, color?.usingColorSpace(.sRGB)?.brightnessComponent ?? 0)
+            }
+        }
+        return brightest
+    }
+
+    private func playIsPainted(_ play: CGRect, in window: NSWindow) async throws -> Bool {
+        let image = try await compositedFixture(window)
+        let scale = window.backingScaleFactor
+        let shades = try [play.minX - 10, play.minX + 14].map { x in
+            try XCTUnwrap(image.colorAt(x: Int((x - window.frame.minX) * scale),
+                                        y: Int((window.frame.maxY - play.midY) * scale))?
+                .usingColorSpace(.sRGB)).brightnessComponent
+        }
+        return shades[1] - shades[0] > 0.04
+    }
+
+    func testCompleteSeriesNeverShowsARequestButton() async throws {
+        for json in [
+            #"{"mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5}]}}"#,
+            #"{"mediaInfo":{"status":5}}"#
+        ] {
+            let http = SeerRecordingHTTPClient()
+            let session = try await fixture(http, seriesArt: coastArtwork(), provider: .emby)
+            let root = try XCTUnwrap(session.library)
+            root.home.setEnabled(false, for: "\(root.account.id):private")
+            http.stub(pathSuffix: "/tv/42", json: json)
+            http.suspend(pathSuffix: "/tv/42")
+            defer { http.resume(pathSuffix: "/tv/42") }
+            let window = try seriesWindow(session)
+            defer { window.close() }
+            let host = try XCTUnwrap(window.contentView)
+            await http.waitUntilSuspended(pathSuffix: "/tv/42")
+            _ = try await renderedPoint("Hidden Bay", in: host)
+            let watchlist = try XCTUnwrap(controlFrame("detail-watchlist", in: host))
+            XCTAssertNil(controlFrame("detail-season-requests", in: host))
+            http.resume(pathSuffix: "/tv/42")
+            let discovery = try XCTUnwrap(root.searchDiscovery)
+            try await wait("Season status never arrived") { !discovery.seasonCoverage.isEmpty }
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertNil(controlFrame("detail-season-requests", in: host))
+            XCTAssertEqual(try XCTUnwrap(controlFrame("detail-watchlist", in: host)), watchlist)
+        }
+    }
+
+    private func waitForSeasonRequestStatus(_ status: String, in host: NSView) async throws {
+        _ = try await detailActionPoint("Season Requests: \(status)", in: host) {
+            guard $0.accessibilityIdentifier?() == "detail-season-requests" else { return false }
+            let value: Any? = $0.accessibilityValue?()
+            return (value as? String ?? $0.accessibilityValueDescription?()) == status
+        }
+    }
+
     func testSeriesRequestsWithoutDownloadsRespectTheOpeningLibrary() async throws {
         let http = SeerRecordingHTTPClient()
         let session = try await fixture(http, seriesArt: coastArtwork(), provider: .emby)
@@ -1011,6 +1210,7 @@ final class MacDiscoveryTests: XCTestCase {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { session.cancelPreparation(); session.closePlayer(); window.close() }
+        _ = try await detailMorePoint(in: host)
         let play = try await detailActionPoint("Play", in: host) { $0.accessibilityIdentifier?() == "detail-hero-play" }
         try click(window, at: play)
         try await wait("Play did not open the library movie") { session.player != nil }

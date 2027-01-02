@@ -1,8 +1,18 @@
 #if DEBUG
 import Foundation
+import Synchronization
 import XCTest
 @testable import CoreModels
 @testable import FeatureLiveTVCore
+
+private final class ScanLoadThreadStore: LiveTVChannelHealthStoring {
+    let loadsOnMainThread = Mutex<[Bool]>([])
+    func load() throws -> [LiveTVChannelHealthRecord] {
+        loadsOnMainThread.withLock { $0.append(Thread.isMainThread) }
+        return []
+    }
+    func save(_ records: [LiveTVChannelHealthRecord]) throws {}
+}
 
 @MainActor
 final class LiveTVScanCatalogBindingTests: XCTestCase {
@@ -26,6 +36,19 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
         let update = updateStart.duration(to: .now)
         XCTAssertLessThan(update, .milliseconds(100), "Guide-only publications must reuse unchanged scan inputs.")
         print("SCAN_BINDING channels=10000 activation=\(activation) unchanged=\(update)")
+        binding.deactivate()
+    }
+
+    func testSavedResultsAreReadOffTheMainThread() async {
+        let model = LiveTVModel(channels: [scanChannel()])
+        let store = ScanLoadThreadStore()
+        let coordinator = LiveTVChannelScanCoordinator(store: store)
+        let binding = makeBinding(model: model, coordinator: coordinator)
+        binding.updateCatalog(configuration(), channels: [scanChannel()])
+        binding.setActive(true)
+        await binding.waitUntilPrepared()
+        XCTAssertTrue(coordinator.canScan(sourceID: "source"))
+        XCTAssertEqual(store.loadsOnMainThread.withLock { $0 }, [false])
         binding.deactivate()
     }
 

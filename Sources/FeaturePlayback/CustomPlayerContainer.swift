@@ -557,6 +557,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 && style.permitsFrameSubtitle && subtitleModel.offset == 0 && model.videoZoom.settings.mode == .fit
                 && (!style.avoidsPlayerControls || model.subtitleLayout.frames.isEmpty)
             let owns = engine.updateFrameSubtitlePresentation(eligible: eligible, offset: subtitleModel.offset)
+                || scheduledArtwork.scheduleDecoded(subtitleModel, engine: engine)
             if owns != subtitleModel.primaryInVideoFrame { subtitleModel.primaryInVideoFrame = owns }
         }
         let time = engine.subtitlePresentationTime

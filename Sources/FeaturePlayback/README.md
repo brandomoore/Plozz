@@ -18,9 +18,9 @@ including the Mac app. A local catalog cannot verify that authorization.
 
 ## Playback recovery
 
-Keep file selection separate from stream recovery. For Jellyfin and Emby,
+Keep file selection separate from stream recovery. For Plex, Jellyfin and Emby,
 `AutomaticPlaybackRecovery` can try another file for the same account and
-item during initial negotiation. A tiny placeholder can look like a successful
+item during initial negotiation. On Jellyfin and Emby a tiny placeholder can look like a successful
 direct-play response. Release rejected sessions without reporting progress.
 Do not switch files on an explicit selection, a network error or a quality
 change.
@@ -129,6 +129,39 @@ item presentation time, not callback arrival or the scrubber position.
 `subtitlePresentationTime` also handles decoded tracks on the source clock.
 File-based subtitle timelines use elapsed playback time instead. A single
 frame can need both clocks when an embedded track and an SRT play together.
+
+Plozz applies the offset in the overlay. Tell Aether only how far **earlier**
+the viewer wants subtitles. Its default 60-second advance can read an
+interleaved movie twice. At zero or later offsets, the playback reader
+already supplies the packets; bitmap seek recovery remains available.
+
+For on-demand playback, Plozzigen uses the source PTS of the current video
+picture when available. ASS, decoded bitmaps and single, unpositioned
+dialogue lines use the picture's paired deadline on AVPlayer or the software
+renderer. For millisecond software video, keep the original timestamp for
+cue selection but follow the renderer's even frame spacing for presentation.
+Limit scheduling to known pictures when the queue runs short.
+A transparent sample layer shares the video timebase without
+replacing HDR video. Keep libass storage
+dimensions separate from the displayed pixel size. Verify with the
+[frame probe](../../docs/physical-device-checks.md#frame-by-frame-subtitles).
+
+For plain on-demand dialogue, hold the outgoing line across a gap shorter
+than one source frame. At a sub-frame overlap between isolated, matching
+plain lines, switch at the incoming start instead of briefly stacking both.
+This follows [mpv's timing approach](https://github.com/mpv-player/mpv/blob/master/sub/sd_ass.c)
+with a narrower limit. Keep authored ASS, styled overlaps, short effects,
+positioned text, bitmap and native clears on their original timestamps.
+Run the [first-generation 4K gate](../../docs/physical-device-checks.md#apple-tv-4k-subtitle-gate)
+before drawing conclusions from simulator timing.
+
+For private simulator checks, pass `TEST_RUNNER_PLOZZ_MARKED_ASS` (local
+zero-based 23.976 fps marked MKV) and `TEST_RUNNER_PLOZZ_MARKED_TIMES`
+(comma-separated source picture PTS in seconds) to
+`NativeSubtitlePresentationTests/testLocalMarkedASSAtPictureBoundaries`.
+It saves the paused subtitle planes, not composite playback timing.
+`VideoZoomPresentationTests/testLocalMatroskaApertureAcrossZoomAndReload`
+uses `TEST_RUNNER_PLOZZ_CROP_MKV` for a square-pixel file with crop flags.
 
 Keep the output when reselecting the active track. On a switch, remove the
 old output before registering its replacement. Overlapping registrations

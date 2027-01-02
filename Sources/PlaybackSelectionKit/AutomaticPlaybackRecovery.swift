@@ -18,7 +18,7 @@ public enum AutomaticPlaybackRecovery {
     ) async throws -> PlaybackRequest {
         guard mode == .automatic || mode == .serverOrder, let item, !item.explicitVersionSelection,
               !item.isExtra, !item.isTrailer, item.kind == .episode || item.kind == .movie,
-              provider.kind == .jellyfin || provider.kind == .emby,
+              provider.kind == .jellyfin || provider.kind == .emby || provider.kind == .plex,
               let sourceID, sourceID == item.selectedVersionID,
               let first = item.versions.first(where: { $0.playbackMediaSourceID == sourceID && !$0.isExternalSource }),
               first.sourceAccountID == nil || first.sourceAccountID == item.sourceAccountID,
@@ -68,7 +68,7 @@ public enum AutomaticPlaybackRecovery {
             do {
                 var request = try await negotiate(id)
                 let stale = Task.isCancelled || !isCurrent()
-                let placeholder = isPlaceholder(request, advertised: candidate)
+                let placeholder = provider.kind != .plex && isPlaceholder(request, advertised: candidate)
                 if stale || placeholder {
                     if let sessionID = request.streamingSessionID ?? request.playSessionID,
                        let owner = provider as? any VideoPlaybackSessionReleasing {

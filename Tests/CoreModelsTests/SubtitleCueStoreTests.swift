@@ -66,6 +66,45 @@ final class SubtitleCueStoreTests: XCTestCase {
         XCTAssertEqual(store.active(at: 12.0, offset: 2.0).map(\.id), [1])
     }
 
+    func testSubframeDialogueGapKeepsPreviousLineWithoutMovingNextStart() {
+        let first = textCue(1, 16.819, 19.720)
+        let second = textCue(2, 19.755, 21.795)
+        let store = SubtitleCueStore(cues: [second, first])
+        let frame = 1001.0 / 24000
+        XCTAssertTrue(store.active(at: 19.73).isEmpty)
+        XCTAssertTrue(store.active(at: 19.73, dialogueFrameDuration: 1.0 / 30).isEmpty)
+        XCTAssertEqual(store.active(at: 20.73, offset: 1, dialogueFrameDuration: frame), [first])
+        XCTAssertEqual(store.active(at: 20.755, offset: 1, dialogueFrameDuration: frame), [second])
+        XCTAssertTrue(store.active(at: 21.795, dialogueFrameDuration: frame).isEmpty)
+    }
+
+    func testTinyDialogueOverlapSwitchesOnceWithoutFlashingTwoLines() {
+        let first = textCue(1, 1, 2.015), next = textCue(2, 2, 3)
+        let store = SubtitleCueStore(cues: [first, next])
+        XCTAssertEqual(store.active(at: 2), [first, next])
+        XCTAssertEqual(store.active(at: 2.49, offset: 0.5, dialogueFrameDuration: 0.04), [first])
+        XCTAssertEqual(store.active(at: 2.5, offset: 0.5, dialogueFrameDuration: 0.04), [next])
+        var voice = next
+        voice.body = .text(.init("Aside", isItalic: true))
+        for cues in [[first, voice], [first, textCue(2, 2, 3, alignment: .topCenter)],
+                     [textCue(1, 1, 2.04), next], [first, next, textCue(3, 2, 4)]] {
+            XCTAssertEqual(SubtitleCueStore(cues: cues).active(at: 2, dialogueFrameDuration: 0.04), cues)
+        }
+    }
+
+    func testDialogueContinuityPreservesFullFramesFastEffectsAndPositionedClears() {
+        let first = textCue(1, 1, 2)
+        let second = textCue(2, 2.035, 3)
+        let sign = textCue(3, 1, 2, alignment: .topLeft)
+        let effect = SubtitleCue(id: 4, start: 1, end: 2, body: .text(.init("Effect", rawASS: "{\\fad(0,50)}Effect")))
+        for cues in [[first, textCue(2, 2.04, 3)], [textCue(1, 1.9, 2), second],
+                     [first, textCue(2, 2.035, 2.1)], [sign, second], [effect, second],
+                     [textCue(5, 0, 1.5), textCue(6, 0.1, 0.8), first, second],
+                     [first, second, textCue(6, 2.5, 4)]] {
+            XCTAssertTrue(SubtitleCueStore(cues: cues).active(at: 2.01, dialogueFrameDuration: 0.04).isEmpty)
+        }
+    }
+
     func testUnsortedInputIsHandled() {
         let store = SubtitleCueStore(cues: [
             textCue(3, 6.0, 7.0), textCue(1, 1.0, 2.0), textCue(2, 3.0, 4.0)

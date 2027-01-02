@@ -7,6 +7,7 @@ import CoreSecureStore
 import CoreUI
 import CrashReporting
 import EnginePlozzigen
+import EngineTransport
 import FeatureAuthCore
 import FeatureHomeCore
 import FeatureLiveTVCore
@@ -1212,6 +1213,12 @@ final class PlozziOSAppModel {
 
     func applyCrashReportingPreference() {
         crashReportingController.setScreen(CrashReportScreen(context: MainThreadStallProbe.context))
+        CommunityInsights.shared.observeSettings { [weak self] in
+            self.map {
+                .init(defaults: .standard, namespace: $0.settings.namespace,
+                      downloads: PlozziOSDownloadPreferences.insights(profileID: $0.profiles.activeProfileID))
+            }
+        }
         crashReportingController.apply(
             enabled: crashReporting.isEnabled && !isOfflineMode,
             context: crashReportContext
@@ -1248,10 +1255,11 @@ final class PlozziOSAppModel {
         let source = await FastHeroTrailerResolver.resolve(
             item: item,
             identitySources: identityIndex.identitySourcesProvider(item),
-            providerForAccountID: {
-                accountsProviders.provider(forAccountID: $0)
+            providerForAccountID: { [weak self] in
+                self?.accountsProviders.provider(forAccountID: $0)
             },
-            authenticatedHTTPResolver: authenticatedHTTPResolver
+            authenticatedHTTPResolver: authenticatedHTTPResolver,
+            networkFileResolver: mediaShareRuntime.networkFileResolver
         )
         guard !Task.isCancelled else { return nil }
 

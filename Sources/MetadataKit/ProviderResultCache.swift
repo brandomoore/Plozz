@@ -142,13 +142,17 @@ public struct CachedEnrichmentProvider: MetadataEnrichmentProvider {
     static func requestKey(query: MetadataQuery, missing: Set<MetadataField>, source: MetadataSource) -> String {
         let fields = missing.map(\.rawValue).sorted().joined(separator: ",")
         let key = "\(query.enrichmentCacheKey)#\(fields)"
-        guard source == .tvdb, query.isTV, query.providerIDs.providerID(.tvdb) == nil,
-              !query.episodeHints.isEmpty || !query.titleAlternates.isEmpty else { return key }
-        // File titles and episode hints can change which namesake TVDB selects even when
-        // the query identity is the same.
-        let titles = (query.titleAlternates + [query.title]).map { "t\($0.utf8.count):\($0)" }
-        let episodes = query.episodeHints.map { "e\($0.season):\($0.episode):\($0.title.utf8.count):\($0.title)" }
-        let evidence = (titles + episodes).joined()
+        let evidence: String
+        if source == .anilist, query.scheduleStartDate != nil {
+            evidence = "\(query.year ?? 0)#" + query.searchTitles.map { "t\($0.utf8.count):\($0)" }.joined()
+        } else if source == .tvdb, query.isTV, query.providerIDs.providerID(.tvdb) == nil,
+                  !query.episodeHints.isEmpty || !query.titleAlternates.isEmpty {
+            let titles = (query.titleAlternates + [query.title]).map { "t\($0.utf8.count):\($0)" }
+            let episodes = query.episodeHints.map { "e\($0.season):\($0.episode):\($0.title.utf8.count):\($0.title)" }
+            evidence = (titles + episodes).joined()
+        } else {
+            return key
+        }
         return "\(key)#\(Data(SHA256.hash(data: Data(evidence.utf8))).base64EncodedString())"
     }
 }

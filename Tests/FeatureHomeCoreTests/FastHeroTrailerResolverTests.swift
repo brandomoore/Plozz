@@ -1,5 +1,6 @@
 import CoreModels
 import CoreNetworking
+import EngineTransport
 import ProviderJellyfin
 import XCTest
 import SharedRendering
@@ -18,18 +19,14 @@ final class FastHeroTrailerResolverTests: XCTestCase {
                 XCTAssertEqual(locator.resource.path, "Videos/clip/stream.mp4")
                 XCTAssertTrue(locator.resource.queryItems.contains { $0.name == "static" && $0.value == "true" })
                 return provider.session.server.baseURL.appendingPathComponent(locator.resource.path)
-            },
-            resolveDuration: { url in
-                XCTAssertEqual(url.path, "/Videos/clip/stream.mp4")
-                return 160.08
             }
         )
         XCTAssertEqual(result?.trailerItemID, "clip")
-        XCTAssertEqual(result?.duration, 160.08)
+        XCTAssertEqual(result?.duration, 180)
     }
 
     func testFailedOrCancelledResolveReleasesExactNegotiationBeforeReturning() async {
-        for failure in [Failure.afterNegotiation, .url, .duration, .afterDuration] {
+        for failure in [Failure.afterNegotiation, .url, .afterAuthentication] {
             let provider = TrailerProvider(cancelNegotiation: failure == .afterNegotiation)
             let result = await Task {
                 await resolve(provider, failure: failure)
@@ -45,6 +42,7 @@ final class FastHeroTrailerResolverTests: XCTestCase {
         let provider = TrailerProvider(onRelease: { released.fulfill() })
         var source = await resolve(provider)
         XCTAssertEqual(source?.isCacheable, false)
+        XCTAssertEqual(source?.duration, 0, "An unknown duration must not prevent the engine from opening a trailer")
         source = nil
         await fulfillment(of: [released], timeout: 2)
 
@@ -53,21 +51,52 @@ final class FastHeroTrailerResolverTests: XCTestCase {
         XCTAssertEqual(reusable?.isCacheable, true)
     }
 
-    func testRevocationWhileCheckingDurationReleasesTheGrantInsteadOfPublishing() async {
+    func testRevocationWhileAuthenticatingReleasesTheGrantInsteadOfPublishing() async {
         let provider = TrailerProvider()
         var active = true
         let result = await FastHeroTrailerResolver.resolve(
             item: MediaItem(id: "movie", title: "Movie", kind: .movie).taggingSource("account"),
             identitySources: [], providerForAccountID: { _ in active ? provider : nil },
-            authenticatedHTTPResolver: TrailerURLResolver { _ in URL(fileURLWithPath: "/unused-trailer.mov") },
-            resolveDuration: { _ in active = false; return 30 }
+            authenticatedHTTPResolver: TrailerURLResolver { _ in
+                active = false
+                return URL(fileURLWithPath: "/unused-trailer.mkv")
+            }
         )
         XCTAssertNil(result)
         let releases = await provider.releases
         XCTAssertEqual(releases, ["clip:grant"])
     }
 
-    private enum Failure: Equatable { case afterNegotiation, url, duration, afterDuration }
+    func testFailedOpenReleasesFirstGrantBeforeTryingTheNextAccount() async throws {
+        let released = expectation(description: "first grant released")
+        let attempted = expectation(description: "second account consulted")
+        let finished = expectation(description: "second grant released")
+        let first = TrailerProvider(onRelease: { released.fulfill() })
+        let second = TrailerProvider(onRelease: { finished.fulfill() })
+        var consulted = false
+        let result = await FastHeroTrailerResolver.resolve(
+            item: MediaItem(id: "movie", title: "Movie", kind: .movie).taggingSource("first"),
+            identitySources: [MediaSourceRef(accountID: "second", itemID: "other", kind: .movie)],
+            providerForAccountID: { account in
+                if account == "first" { return first }
+                if !consulted { attempted.fulfill(); consulted = true }
+                return second
+            },
+            authenticatedHTTPResolver: TrailerURLResolver { _ in
+                URL(fileURLWithPath: "/missing-\(UUID()).mkv")
+            }
+        )
+        let controller = HeroTrailerController()
+        defer { controller.stop() }
+        let source = try XCTUnwrap(result)
+        XCTAssertFalse(source.isCacheable)
+        XCTAssertTrue(controller.prepare(itemID: "movie", source: source, muted: true))
+        let ready = try await controller.waitUntilReady(itemID: "movie")
+        XCTAssertFalse(ready)
+        await fulfillment(of: [released, attempted, finished], timeout: 2, enforceOrder: true)
+    }
+
+    private enum Failure: Equatable { case afterNegotiation, url, afterAuthentication }
 
     private func resolve(_ provider: TrailerProvider, failure: Failure? = nil) async -> HeroTrailerSource? {
         await FastHeroTrailerResolver.resolve(
@@ -76,11 +105,8 @@ final class FastHeroTrailerResolverTests: XCTestCase {
             authenticatedHTTPResolver: TrailerURLResolver { _ in
                 XCTAssertNotEqual(failure, .afterNegotiation, "Do not resolve credentials after cancellation")
                 if failure == .url { throw AppError.unauthorized }
-                return URL(fileURLWithPath: "/unused-trailer.mov")
-            },
-            resolveDuration: { _ in
-                if failure == .afterDuration { withUnsafeCurrentTask { $0?.cancel() } }
-                return failure == .duration ? nil : 30
+                if failure == .afterAuthentication { withUnsafeCurrentTask { $0?.cancel() } }
+                return URL(fileURLWithPath: "/unused-trailer.mkv")
             }
         )
     }

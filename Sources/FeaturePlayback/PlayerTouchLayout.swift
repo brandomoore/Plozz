@@ -5,6 +5,8 @@ import SwiftUI
 public enum PlayerTouchLayout {
     public static let edgeInset: CGFloat = 24
     public static let horizontalInset: CGFloat = 21
+    static let utilityDiameter: CGFloat = 44
+    static let actionFont = Font.subheadline.weight(.semibold)
     public static let playDiameter: CGFloat = 92
     public static let skipDiameter: CGFloat = 64
     public static let timelineRowHeight: CGFloat = 38
@@ -70,6 +72,12 @@ public struct PlayerTouchScrubPreview: View {
 }
 
 public extension View {
+    func playerUtilityButton() -> some View {
+        font(.title3)
+            .imageScale(.medium)
+            .buttonStyle(PlayerGlassCircleButtonStyle(diameter: PlayerTouchLayout.utilityDiameter))
+    }
+
     func playerTouchChromeHidden(_ hidden: Bool) -> some View {
         modifier(PlayerTouchChromeVisibility(hidden: hidden))
     }
@@ -315,7 +323,7 @@ private struct PlayerNativeTouchTabStyle: PrimitiveButtonStyle {
     private func button(_ configuration: Configuration) -> some View {
         Button(role: configuration.role, action: configuration.trigger) {
             configuration.label
-                .font(.subheadline.weight(.semibold))
+                .font(PlayerTouchLayout.actionFont)
                 .foregroundStyle(foreground)
                 .padding(.horizontal, 2)
                 .frame(minHeight: 28)

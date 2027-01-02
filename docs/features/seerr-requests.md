@@ -37,6 +37,12 @@ To request a missing title, open its
 
 On iPhone, iPad and Mac, a show's **Season Requests** and **Downloads**
 buttons open separate panes with the same season and episode layout.
+A show with every season available has no **Season Requests** button.
+On Mac, the status check starts as the page opens. The title, details and
+buttons come in together without waiting for it. If the
+status arrives late, the request button fades in beside **Downloads**. Plozz remembers the last status
+while it stays open. A failed or declined
+request shows a warning even when other seasons can still be requested.
 
 - **Requests:** See what's available, missing or already requested.
   Open a season to check for missing episodes. Request that season or

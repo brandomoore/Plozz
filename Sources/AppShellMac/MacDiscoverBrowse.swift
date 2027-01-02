@@ -287,10 +287,13 @@ struct MacDiscoverDestination: View {
                                     }
                                 }
                                 footer
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, MacPageLayout.inset)
-                                .padding(.vertical, MacPageLayout.verticalInset)
+                            }
+                            .modifier(MacHeroEntrance())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, MacPageLayout.inset)
+                            .padding(.vertical, MacPageLayout.verticalInset)
                         }
+                        .modifier(MacPageEntrance(ready: resolved != nil || failure != nil))
                         .mdbListDetailRatings(
                             for: item, spoilers: library.viewer.spoilers.settings, settings: library.viewer.detailPage.settings
                         ) {
@@ -303,20 +306,24 @@ struct MacDiscoverDestination: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
                             MacPersonHeader(person: person)
-                            if let resolved {
-                                if resolved.isEmpty {
-                                    Text("No titles to show").padding(.horizontal, MacPageLayout.inset)
-                                } else {
-                                    MacGrid(items: resolved, library: library, captionView: .search,
-                                            railTitle: Text("Known for")) { item in
-                                        guard let path, discovery.permits(route.scope) else { return }
-                                        library.openSearchItem(item, path: path)
+                            Group {
+                                if let resolved {
+                                    if resolved.isEmpty {
+                                        Text("No titles to show").padding(.horizontal, MacPageLayout.inset)
+                                    } else {
+                                        MacGrid(items: resolved, library: library, captionView: .search,
+                                                railTitle: Text("Known for")) { item in
+                                            guard let path, discovery.permits(route.scope) else { return }
+                                            library.openSearchItem(item, path: path)
+                                        }
                                     }
                                 }
+                                footer
                             }
-                            footer
+                            .modifier(MacHeroEntrance(animatesArrival: false))
                         }.padding(.vertical, MacPageLayout.verticalInset)
                     }
+                    .modifier(MacPageEntrance())
                 }
             }
             .task(id: retry) { await load(discovery) }

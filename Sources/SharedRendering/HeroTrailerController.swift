@@ -8,15 +8,17 @@ import Observation
 #if canImport(UIKit)
 import UIKit
 import SwiftUI
+#else
+import AppKit
 #endif
 
 /// Once the player takes the server grant, no copy of the resolved source may reuse it or extend
 /// its lifetime.
 @MainActor
-final class HeroTrailerSession: Equatable {
+package final class HeroTrailerSession {
     private var cleanup: (@Sendable () async -> Void)?
 
-    init(_ cleanup: @escaping @Sendable () async -> Void) { self.cleanup = cleanup }
+    package init(_ cleanup: @escaping @Sendable () async -> Void) { self.cleanup = cleanup }
 
     func transfer() -> HeroTrailerSession? {
         guard let cleanup else { return nil }
@@ -24,7 +26,7 @@ final class HeroTrailerSession: Equatable {
         return HeroTrailerSession(cleanup)
     }
 
-    func release() async {
+    package func release() async {
         guard let cleanup else { return }
         self.cleanup = nil
         // Even a cancelled lookup must finish releasing its grant before the next source is
@@ -35,32 +37,54 @@ final class HeroTrailerSession: Equatable {
     deinit {
         if let cleanup { Task { await cleanup() } }
     }
-
-    nonisolated static func == (lhs: HeroTrailerSession, rhs: HeroTrailerSession) -> Bool { lhs === rhs }
 }
 
-public struct HeroTrailerSource: Sendable, Equatable {
+@MainActor
+public protocol HeroTrailerPlayback: AnyObject {
+    #if canImport(UIKit)
+    var surface: UIView { get }
+    func softwareFrame() -> CVPixelBuffer?
+    func captureFrame() async -> CGImage?
+    #else
+    var surface: NSView { get }
+    #endif
+    var nativePlayer: AVPlayer? { get }
+    var currentTime: TimeInterval { get }
+    var duration: TimeInterval { get }
+    var bufferedPosition: TimeInterval { get }
+    var videoAspectRatio: Double? { get }
+    var maximumSpeed: Double { get }
+    var volume: Float { get set }
+    var isFullScreen: Bool { get set }
+    var isPaused: Bool { get }
+    var isDrivingPostSeekPlayback: Bool { get }
+    var hasFrame: Bool { get }
+    var ended: Bool { get }
+    var onChange: (@MainActor () -> Void)? { get set }
+    var onFailure: (@MainActor () -> Void)? { get set }
+    func prepare() async throws
+    func play()
+    func pause()
+    func seek(to seconds: TimeInterval) async
+    func setSpeed(_ speed: Double)
+    func stop()
+}
+
+public struct HeroTrailerSource: Sendable {
     public let ownerItemID: String
     public let trailerItemID: String
-    fileprivate let url: URL
+    fileprivate let makePlayer: @MainActor @Sendable () -> any HeroTrailerPlayback
     public let duration: TimeInterval
     fileprivate let session: HeroTrailerSession?
-    public var isCacheable: Bool { session == nil }
+    package var fallback: (@MainActor @Sendable () async -> HeroTrailerSource?)?
+    public var isCacheable: Bool { session == nil && fallback == nil }
 
-    public init(
-        ownerItemID: String,
-        trailerItemID: String,
-        url: URL,
-        duration: TimeInterval
-    ) {
-        self.init(ownerItemID: ownerItemID, trailerItemID: trailerItemID, url: url, duration: duration, session: nil)
-    }
-
-    init(ownerItemID: String, trailerItemID: String, url: URL, duration: TimeInterval, session: HeroTrailerSession?) {
+    package init(ownerItemID: String, trailerItemID: String, duration: TimeInterval, session: HeroTrailerSession?,
+                 makePlayer: @escaping @MainActor @Sendable () -> any HeroTrailerPlayback) {
         self.ownerItemID = ownerItemID
         self.trailerItemID = trailerItemID
-        self.url = url
-        self.duration = duration
+        self.makePlayer = makePlayer
+        self.duration = duration.isFinite ? max(0, duration) : 0
         self.session = session
     }
 }
@@ -98,9 +122,7 @@ public final class HeroTrailerController {
     #endif
     public private(set) var isMuted = true
     public private(set) var pauseStartedAt: Date?
-    public private(set) var activeSurfaceRole: HeroTrailerSurfaceRole? {
-        didSet { player.preventsDisplaySleepDuringVideoPlayback = activeSurfaceRole == .fullScreen }
-    }
+    public private(set) var activeSurfaceRole: HeroTrailerSurfaceRole?
     public private(set) var featuredOwnerID: UUID?
     public var isFeaturedReserved: Bool { featuredOwnerID != nil }
     public var isFullScreen: Bool { activeSurfaceRole == .fullScreen }
@@ -110,9 +132,10 @@ public final class HeroTrailerController {
     public private(set) var handoffImage: UIImage?
     #endif
 
-    public let player = AVPlayer()
+    @ObservationIgnored public private(set) var player: (any HeroTrailerPlayback)?
+    public var currentTime: TimeInterval { player?.currentTime ?? 0 }
+    @ObservationIgnored public private(set) var volume = HeroBackgroundSettings.default.trailerVolume.gain
     #if canImport(UIKit)
-    @ObservationIgnored fileprivate let surfaceView = HeroTrailerPlayerSurfaceView()
     @ObservationIgnored private weak var homeHost: HeroTrailerVideoLayer.HostView?
     @ObservationIgnored private weak var detailHost: HeroTrailerVideoLayer.HostView?
     @ObservationIgnored private weak var featuredHost: HeroTrailerVideoLayer.HostView?
@@ -122,10 +145,8 @@ public final class HeroTrailerController {
     private var endHandlerOwnerID: String?
     private var endHandler: (@MainActor () -> Void)?
 
-    private var endObserver: NSObjectProtocol?
-    private var failureObserver: NSObjectProtocol?
+    @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var currentSession: HeroTrailerSession?
-    private var statusObservation: NSKeyValueObservation?
     private var hasStartedPlayback = false
     private var autoplayWhenReady = false
     private var requestedPaused = false
@@ -133,17 +154,13 @@ public final class HeroTrailerController {
     private var playbackOwners = Set<UUID>()
     public var isPlaybackSuppressed: Bool { !playbackOwners.isEmpty }
     private var captionSelectionTask: Task<Void, Never>?
+    @ObservationIgnored private weak var observedItem: AVPlayerItem?
     @ObservationIgnored private var videoOutput: AVPlayerItemVideoOutput?
     @ObservationIgnored let handoffRenderer = HeroTrailerFrameRenderer()
     @ObservationIgnored private var imageContext: CIContext?
 
     public init() {
-        player.actionAtItemEnd = .pause
-        player.volume = HeroBackgroundSettings.default.trailerVolume.gain
-        player.appliesMediaSelectionCriteriaAutomatically = false
-        player.preventsDisplaySleepDuringVideoPlayback = false
         #if canImport(UIKit)
-        surfaceView.playerLayer.player = player
         observeAppLifecycle()
         #endif
     }
@@ -166,19 +183,6 @@ public final class HeroTrailerController {
         }
     }
     #endif
-
-    public static func resolvedDuration(of url: URL) async -> TimeInterval? {
-        let asset = AVURLAsset(url: url)
-        do {
-            let seconds = try await asset.load(.duration).seconds
-            return seconds.isFinite && seconds > 0 ? seconds : nil
-        } catch {
-            let failure = error as NSError
-            let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
-            HandoffDiagnostics.emit("trailer DURATION_FAILED code=\(failure.code) underlying=\(underlying?.code ?? 0)")
-            return nil
-        }
-    }
 
     public func isShowing(_ itemID: String) -> Bool {
         currentItemID != nil && (currentItemID == itemID || playbackIdentity?.detailItemID == itemID)
@@ -250,44 +254,68 @@ public final class HeroTrailerController {
     public func prepare(itemID: String, source: HeroTrailerSource, muted: Bool, featuredOwner: UUID? = nil) -> Bool {
         let session = source.session?.transfer()
         guard !isFullScreen, !isPlaybackSuppressed, featuredOwnerID == featuredOwner else { return false }
-        if currentItemID == itemID, player.currentItem != nil {
-            player.isMuted = muted
-            isMuted = muted
+        if currentItemID == itemID, player != nil {
+            setMuted(muted, featuredOwner: featuredOwner)
             return true
         }
-        guard source.isCacheable || session != nil else { return false }
+        guard source.session == nil || session != nil else { return false }
 
         stopPlayback(resetItem: false)
         activateSession()
 
-        let item = AVPlayerItem(url: source.url)
-        #if canImport(UIKit)
-        let output = AVPlayerItemVideoOutput(
-            pixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String:
-                    Int(kCVPixelFormatType_32BGRA)
-            ]
-        )
-        item.add(output)
-        videoOutput = output
-        #endif
-        player.isMuted = muted
-        isMuted = muted
-        hasStartedPlayback = false
-        autoplayWhenReady = false
+        setMuted(muted, featuredOwner: featuredOwner)
         requestedPaused = isPaused
-        isReady = false
-        duration = 0
-        observeEnd(of: item)
-        observeStatus(of: item)
-        player.replaceCurrentItem(with: item)
-        currentSession = session
-        disableCaptions(on: item)
-
         playbackIdentity = (itemID, nil)
+        let first = install(source, session: session)
+        preparation = Task { [weak self] in
+            var candidate = source
+            var playback = first
+            var grant = session
+            while !Task.isCancelled {
+                do {
+                    try await playback.prepare()
+                    guard !Task.isCancelled, let self, self.player === playback else { return }
+                    self.isReady = true
+                    self.updatePlayback(playback)
+                    self.beginPlaybackIfReady()
+                    return
+                } catch {
+                    guard !Task.isCancelled, self?.player === playback else { return }
+                    PlozzLog.app.error("Hero trailer: preparation failed code=\((error as NSError).code)")
+                    guard let fallback = candidate.fallback else { self?.stop(); return }
+                    playback.stop()
+                    await grant?.release()
+                    guard !Task.isCancelled, self?.player === playback else { return }
+                    let next = await fallback()
+                    guard !Task.isCancelled, let self, self.player === playback else { return }
+                    guard let next else { self.stop(); return }
+                    candidate = next
+                    grant = next.session?.transfer()
+                    playback = self.install(next, session: grant)
+                }
+            }
+        }
         HandoffDiagnostics.emit("trailer QUEUED item=\(HandoffDiagnostics.correlationID(itemID)) owner=\(HandoffDiagnostics.correlationID(endHandlerOwnerID))")
         PlozzLog.app.info("Hero trailer: queued item=\(itemID) muted=\(muted)")
         return true
+    }
+
+    private func install(_ source: HeroTrailerSource, session: HeroTrailerSession?) -> any HeroTrailerPlayback {
+        let playback = source.makePlayer()
+        player = playback
+        playback.volume = isMuted ? 0 : volume
+        duration = source.duration
+        currentSession = session
+        playback.onChange = { [weak self, weak playback] in
+            guard let self, let playback, self.player === playback, self.isReady else { return }
+            self.updatePlayback(playback)
+        }
+        playback.onFailure = { [weak self, weak playback] in
+            guard let self, let playback, self.player === playback, self.isReady else { return }
+            PlozzLog.app.error("Hero trailer: engine playback failed")
+            self.stop()
+        }
+        return playback
     }
 
     public func startPrepared(featuredOwner: UUID? = nil) {
@@ -297,9 +325,9 @@ public final class HeroTrailerController {
     }
 
     public func waitUntilReady(itemID: String, timeout: Duration = .seconds(8)) async throws -> Bool {
-        guard let item = player.currentItem else { return false }
+        guard let pending = preparation else { return false }
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        while isShowing(itemID), player.currentItem === item {
+        while isShowing(itemID), preparation == pending {
             try Task.checkCancellation()
             if isReady { return true }
             if ContinuousClock.now >= deadline {
@@ -314,12 +342,13 @@ public final class HeroTrailerController {
     }
 
     public func updateVolume(_ volume: AmbientVolume) {
-        player.volume = volume.gain
+        self.volume = volume.gain
+        if !isMuted { player?.volume = volume.gain }
     }
 
     public func setMuted(_ muted: Bool, featuredOwner: UUID? = nil) {
         guard featuredOwnerID == featuredOwner else { return }
-        player.isMuted = muted
+        player?.volume = muted ? 0 : volume
         isMuted = muted
     }
 
@@ -329,51 +358,26 @@ public final class HeroTrailerController {
 
     #if canImport(UIKit)
     public func captureHandoffFrame() async {
-        let capturedItem = player.currentItem
-        let itemTime = player.currentTime()
-        if let videoOutput,
-           let pixelBuffer = videoOutput.copyPixelBuffer(
-               forItemTime: itemTime,
-               itemTimeForDisplay: nil
-           ) {
-            let image = CIImage(cvPixelBuffer: pixelBuffer)
-            if let cgImage = await handoffRenderer.render(image) {
-                guard player.currentItem === capturedItem else { return }
-                handoffImage = UIImage(cgImage: cgImage)
-                return
-            }
+        guard let player else { return }
+        let image: CGImage?
+        if let buffer = frameBuffer() {
+            image = await handoffRenderer.render(CIImage(cvPixelBuffer: buffer))
+        } else {
+            image = await player.captureFrame()
         }
+        guard self.player === player, let image else { return }
+        handoffImage = UIImage(cgImage: image)
+    }
 
-        guard let asset = capturedItem?.asset else {
-            handoffImage = nil
-            return
+    private func frameBuffer() -> CVPixelBuffer? {
+        if let native = player?.nativePlayer {
+            return videoOutput?.copyPixelBuffer(forItemTime: native.currentTime(), itemTimeForDisplay: nil)
         }
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = CMTime(
-            seconds: 0.05,
-            preferredTimescale: 600
-        )
-        generator.requestedTimeToleranceAfter = CMTime(
-            seconds: 0.05,
-            preferredTimescale: 600
-        )
-        do {
-            let generated = try await generator.image(at: itemTime)
-            guard player.currentItem === capturedItem else { return }
-            handoffImage = UIImage(cgImage: generated.image)
-        } catch {
-            guard player.currentItem === capturedItem else { return }
-            PlozzLog.app.debug("Hero trailer handoff frame unavailable: \(String(describing: error))")
-            handoffImage = nil
-        }
+        return player?.softwareFrame()
     }
 
     private func decodedFrame() -> UIImage? {
-        guard let videoOutput,
-              let buffer = videoOutput.copyPixelBuffer(
-                forItemTime: player.currentTime(), itemTimeForDisplay: nil
-              ) else { return nil }
+        guard let buffer = frameBuffer() else { return nil }
         let image = CIImage(cvPixelBuffer: buffer)
         let context = imageContext ?? CIContext(options: nil)
         imageContext = context
@@ -399,6 +403,7 @@ public final class HeroTrailerController {
 
     public func suspendForPlayback(owner: UUID) {
         guard playbackOwners.insert(owner).inserted else { return }
+        if isFullScreen { stop() }
         applyPauseState()
     }
 
@@ -418,9 +423,11 @@ public final class HeroTrailerController {
         }
         guard currentItemID != nil else { return }
         if paused {
-            player.pause()
+            player?.pause()
         } else if hasStartedPlayback {
-            player.play()
+            player?.play()
+        } else {
+            beginPlaybackIfReady()
         }
     }
 
@@ -473,17 +480,17 @@ public final class HeroTrailerController {
     public func beginFullScreen(itemID: String, from role: HeroTrailerSurfaceRole) -> UUID? {
         guard role == .home || role == .detail,
               isClaimed(by: role, itemID: itemID), isPlaying, isReady,
-              !isPlaybackSuppressed, !isFeaturedReserved else { return nil }
+              !isPlaybackSuppressed, !isFeaturedReserved, let player else { return nil }
         let id = UUID()
         #if canImport(UIKit)
-        fullScreenReturnHost = surfaceView.superview as? HeroTrailerVideoLayer.HostView
+        fullScreenReturnHost = player.surface.superview as? HeroTrailerVideoLayer.HostView
         #endif
         fullScreenSession = (id, role, isMuted, false)
         activeSurfaceRole = .fullScreen
         #if canImport(UIKit)
         let frame = decodedFrame() ?? handoffImage
         handoffImage = frame
-        (surfaceView.superview as? HeroTrailerVideoLayer.HostView)?.holdFrame(frame)
+        fullScreenReturnHost?.holdFrame(frame)
         #endif
         setMuted(false)
         requestedPaused = false
@@ -492,15 +499,16 @@ public final class HeroTrailerController {
     }
 
     #if canImport(UIKit)
-    public func fullScreenSurface(id: UUID) -> UIView? {
-        guard fullScreenSession?.id == id else { return nil }
-        surfaceView.playerLayer.videoGravity = .resizeAspect
-        return surfaceView
+    public func fullScreenPlayback(id: UUID) -> (any HeroTrailerPlayback)? {
+        guard fullScreenSession?.id == id, let player else { return nil }
+        player.isFullScreen = true
+        return player
     }
 
     @discardableResult
     public func prepareFullScreenReturn(id: UUID) -> UIView? {
-        guard fullScreenSession?.id == id, fullScreenSession?.returning == false else { return nil }
+        guard fullScreenSession?.id == id, fullScreenSession?.returning == false, let player else { return nil }
+        let surfaceView = player.surface
         fullScreenSession?.returning = true
         let frame = decodedFrame() ?? handoffImage
         handoffImage = frame
@@ -517,7 +525,7 @@ public final class HeroTrailerController {
         cover.autoresizingMask = surfaceView.autoresizingMask
         surfaceView.superview?.insertSubview(cover, aboveSubview: surfaceView)
         surfaceView.transform = .identity
-        surfaceView.playerLayer.videoGravity = .resizeAspectFill
+        player.isFullScreen = false
         moveSurfaceToActiveHost()
         surfaceView.superview?.layoutIfNeeded()
         return cover
@@ -525,18 +533,18 @@ public final class HeroTrailerController {
     #endif
 
     public func endFullScreen(id: UUID) {
-        guard let session = fullScreenSession, session.id == id else { return }
+        guard let session = fullScreenSession, session.id == id, let player else { return }
         fullScreenSession = nil
         activeSurfaceRole = session.role
         setMuted(session.muted)
         #if canImport(UIKit)
-        surfaceView.transform = .identity
-        surfaceView.playerLayer.videoGravity = .resizeAspectFill
+        player.surface.transform = .identity
+        player.isFullScreen = false
+        player.setSpeed(1)
         moveSurfaceToActiveHost()
         fullScreenReturnHost = nil
         #endif
-        let position = player.currentTime().seconds
-        if duration > 0, position.isFinite, position >= duration - 0.1 {
+        if player.ended || (duration > 0 && currentTime >= duration - 0.1) {
             finishAmbientPlayback()
         } else {
             requestedPaused = false
@@ -577,7 +585,7 @@ public final class HeroTrailerController {
             default: break
             }
         }
-        guard let host, host.window != nil, host.controller === self,
+        guard let surfaceView = player?.surface, let host, host.window != nil, host.controller === self,
               host.role == role, surfaceView.superview !== host else { return }
         let frame = decodedFrame() ?? handoffImage
         (surfaceView.superview as? HeroTrailerVideoLayer.HostView)?.holdFrame(frame)
@@ -595,29 +603,23 @@ public final class HeroTrailerController {
 
     private func stopPlayback(resetItem: Bool) {
         hasStartedPlayback = false
-        player.pause()
+        autoplayWhenReady = false
+        preparation?.cancel()
+        preparation = nil
         captionSelectionTask?.cancel()
         captionSelectionTask = nil
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
-            self.endObserver = nil
-        }
-        if let failureObserver {
-            NotificationCenter.default.removeObserver(failureObserver)
-            self.failureObserver = nil
-        }
-        statusObservation?.invalidate()
-        statusObservation = nil
+        observedItem = nil
+        player?.stop()
+        player?.surface.removeFromSuperview()
+        player = nil
+        currentSession = nil
+        videoOutput = nil
+        #if canImport(UIKit)
+        handoffImage = nil
+        #endif
+        isPlaying = false
+        isReady = false
         if resetItem {
-            player.replaceCurrentItem(with: nil)
-            currentSession = nil
-            #if canImport(UIKit)
-            surfaceView.playerLayer.player = player
-            videoOutput = nil
-            handoffImage = nil
-            #endif
-            isPlaying = false
-            isReady = false
             requestedPaused = false
             isPaused = isPlaybackSuppressed
             pauseStartedAt = isPaused ? (pauseStartedAt ?? .now) : nil
@@ -634,7 +636,7 @@ public final class HeroTrailerController {
                     for: .legible
                   ),
                   !Task.isCancelled,
-                  self?.player.currentItem === item else {
+                  self?.player?.nativePlayer?.currentItem === item else {
                 return
             }
             item.select(nil, in: group)
@@ -642,69 +644,41 @@ public final class HeroTrailerController {
     }
 
     private func beginPlaybackIfReady() {
-        guard autoplayWhenReady, isReady, !requestedPaused, !isPlaybackSuppressed, !hasStartedPlayback else { return }
+        guard autoplayWhenReady, isReady, !requestedPaused, !isPlaybackSuppressed, !hasStartedPlayback,
+              let player else { return }
         hasStartedPlayback = true
-        isPlaying = true
-        player.seek(to: .zero)
         player.play()
+        updatePlayback(player)
         HandoffDiagnostics.emit("trailer PLAY_REQUESTED item=\(HandoffDiagnostics.correlationID(currentItemID))")
     }
 
     private func finishAmbientPlayback() {
-        let finishedItem = player.currentItem
+        let finishedItem = player
         isPlaying = false
         endHandler?()
-        // The end handler can replace the player item synchronously, so release only the
-        // finished item’s grant.
-        if currentSession != nil, player.currentItem === finishedItem {
+        if player === finishedItem {
             stopPlayback(resetItem: true)
         }
     }
 
-    private func observeEnd(of item: AVPlayerItem) {
-        endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { [weak self, weak item] _ in
-            MainActor.assumeIsolated {
-                guard let self, let item, self.player.currentItem === item else { return }
-                guard !self.isFullScreen else { return }
-                self.finishAmbientPlayback()
-            }
+    private func updatePlayback(_ playback: any HeroTrailerPlayback) {
+        if playback.ended {
+            if !isFullScreen { finishAmbientPlayback() }
+            return
         }
-        failureObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
-        ) { [weak self, weak item] _ in
-            MainActor.assumeIsolated {
-                guard let self, let item, self.player.currentItem === item else { return }
-                self.stop()
-            }
+        if playback.duration.isFinite, playback.duration > 0, duration != playback.duration {
+            duration = playback.duration
         }
-    }
-
-    private func observeStatus(of item: AVPlayerItem) {
-        statusObservation?.invalidate()
-        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item else { return }
-                switch item.status {
-                case .readyToPlay:
-                    let seconds = item.duration.seconds
-                    if seconds.isFinite, seconds > 0 { self.duration = seconds }
-                    self.isReady = true
-                    self.beginPlaybackIfReady()
-                case .failed:
-                    // Log only the error code because AVFoundation errors can
-                    // contain the signed playback URL.
-                    PlozzLog.app.error("Hero trailer: failed code=\((item.error as NSError?)?.code ?? 0)")
-                    HandoffDiagnostics.emit("trailer FAILED item=\(HandoffDiagnostics.correlationID(self.currentItemID)) code=\((item.error as NSError?)?.code ?? 0)")
-                    self.stop()
-                default:
-                    break
-                }
-            }
+        if let item = playback.nativePlayer?.currentItem, observedItem !== item {
+            observedItem = item
+            disableCaptions(on: item)
+            #if canImport(UIKit)
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+            item.add(output)
+            videoOutput = output
+            #endif
         }
+        if hasStartedPlayback, playback.hasFrame, !isPlaying { isPlaying = true }
     }
 
     private func activateSession() {
@@ -721,19 +695,6 @@ public final class HeroTrailerController {
 }
 
 #if canImport(UIKit)
-fileprivate final class HeroTrailerPlayerSurfaceView: UIView {
-    override static var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        playerLayer.videoGravity = .resizeAspectFill
-        isUserInteractionEnabled = false
-    }
-
-    required init?(coder: NSCoder) { nil }
-}
-
 public struct HeroTrailerVideoLayer: UIViewRepresentable {
     private let controller: HeroTrailerController
     private let role: HeroTrailerSurfaceRole

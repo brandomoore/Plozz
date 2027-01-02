@@ -37,6 +37,12 @@ final class MacDiscovery {
         let accounts: Set<String>
     }
 
+    struct SeasonCoverageKey: Hashable {
+        let scope: Audience
+        let itemKey: String
+    }
+
+    var seasonCoverage: [SeasonCoverageKey: MediaRequestAvailability] = [:]
     private weak var session: MacSession?
     private let connections: any SeerAccountConnectionStoring
     private(set) weak var root: MacLibrary?

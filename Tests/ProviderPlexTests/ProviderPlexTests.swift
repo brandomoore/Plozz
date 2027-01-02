@@ -3057,20 +3057,21 @@ final class PlexAuthClientTests: XCTestCase {
         XCTAssertEqual(headers["X-Plex-Platform-Version"], expectedVersion)
         XCTAssertEqual(headers["X-Plex-Version"], AppVersionIdentity.current.marketingVersion)
         XCTAssertEqual(headers["X-Plex-Client-Identifier"], "device")
-        XCTAssertEqual(headers["X-Plex-Device-Name"], DeviceDisplayName.current(fallback: profile.device))
+        XCTAssertEqual(headers["X-Plex-Device-Name"], DeviceDisplayName.serverName)
+        XCTAssertEqual(headers["X-Plex-Device"], ClientDevice.modelName)
         #if os(tvOS)
         XCTAssertEqual(headers["X-Plex-Platform"], "tvOS")
-        XCTAssertEqual(headers["X-Plex-Device"], "Apple TV")
+        XCTAssertTrue(profile.device.hasPrefix("Apple TV"))
         #elseif os(macOS) || targetEnvironment(macCatalyst)
         XCTAssertEqual(headers["X-Plex-Platform"], "macOS")
-        XCTAssertEqual(headers["X-Plex-Device"], "Mac")
+        XCTAssertTrue(profile.device.contains("Mac"))
         #elseif os(iOS)
         if ProcessInfo.processInfo.isiOSAppOnMac {
             XCTAssertEqual(headers["X-Plex-Platform"], "macOS")
-            XCTAssertEqual(headers["X-Plex-Device"], "Mac")
+            XCTAssertTrue(profile.device.contains("Mac"))
         } else {
             XCTAssertEqual(headers["X-Plex-Platform"], "iOS")
-            XCTAssertTrue(["iPhone", "iPad"].contains(profile.device))
+            XCTAssertTrue(profile.device.hasPrefix("iPhone") || profile.device.hasPrefix("iPad"))
         }
         #endif
     }

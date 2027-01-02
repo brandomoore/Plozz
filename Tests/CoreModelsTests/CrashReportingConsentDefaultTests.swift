@@ -3,66 +3,244 @@ import XCTest
 
 @MainActor
 final class CrashReportingConsentDefaultTests: XCTestCase {
-    func testShareUsageKeepsTheTotalAndOnlyCountsRecognizedShareProtocols() throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
-        model.isEnabled = true
-        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+    private var insightsDefaults: UserDefaults!
+    private var insightsSuite = ""
+    private var reports: [CommunityInsights.Report] = []
+    private var outcome = CommunityInsights.DeliveryOutcome.succeeded
+
+    override func setUp() async throws {
+        insightsSuite = UUID().uuidString
+        insightsDefaults = UserDefaults(suiteName: insightsSuite)
+        reports = []
+        outcome = .succeeded
+    }
+
+    override func tearDown() async throws {
+        insightsDefaults.removePersistentDomain(forName: insightsSuite)
+    }
+
+    private func consent(_ enabled: Bool) {
+        CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: insightsDefaults)).isEnabled = enabled
+    }
+
+    private func makeInsights(ready: Bool = true) -> CommunityInsights {
+        let insights = CommunityInsights(
+            defaults: insightsDefaults, ready: ready, observeLifecycle: false
+        ) { [unowned self] data, done in
+            do { reports.append(try JSONDecoder().decode(CommunityInsights.Report.self, from: data)) }
+            catch { XCTFail("Unreadable report: \(error)") }
+            done(outcome)
+            return nil
+        }
         insights.setActive(true)
-        for scheme in ["smb", "http", "https", "nfs", "sftp", "ftp", "ftps", "unknown"] {
+        return insights
+    }
+
+    private func noon(_ day: String) throws -> Date {
+        try XCTUnwrap(ISO8601DateFormatter().date(from: day + "T12:00:00Z"))
+    }
+
+    func testOnlyRecognizedShareProtocolsAreReported() throws {
+        consent(true)
+        let insights = makeInsights()
+        for scheme in ["smb", "http", "unknown"] {
             insights.source(.mediaShare, transport: MediaShareTransportKind(mediaShareScheme: scheme))
         }
-        insights.source(.plex, transport: .webDAV)
-        let preview = try XCTUnwrap(insights.preview)
-        let batch = try JSONDecoder().decode(CommunityInsights.Batch.self, from: Data(preview.utf8))
-        XCTAssertEqual(batch.counts, ["mediaShare": 8, "smb": 1, "webDAV": 2, "nfs": 1,
-                                      "sftp": 1, "ftp": 2, "plex": 1])
+        insights.source(.plex, transport: .nfs)
+        let preview = try JSONDecoder().decode(
+            CommunityInsights.Report.self, from: Data(XCTUnwrap(insights.preview).utf8)
+        )
+        XCTAssertEqual(preview.weekly, ["mediaShare", "open", "plex", "smb", "webDAV"])
+        XCTAssertEqual(preview.monthly, preview.weekly)
     }
 
-    func testWeeklyCountersRequirePolicyAndConsentAndClearOnRevocation() throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
-        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
-        insights.setActive(true)
-        insights.record(.music)
-        model.isEnabled = true
-        let unready = CommunityInsights(defaults: defaults, ready: false) { _ in XCTFail(); return nil }
-        unready.setActive(true)
-        unready.record(.video)
+    func testNothingIsKeptOrSentWithoutPolicyAndConsent() throws {
+        let now = try noon("2027-01-25")
+        let insights = makeInsights()
+        insights.record(.music, now: now)
+        insights.leave(now: now)
+        consent(true)
+        let unready = makeInsights(ready: false)
+        unready.record(.video, now: now)
+        unready.leave(now: now)
         XCTAssertNil(insights.preview)
-        for _ in 0..<25 { insights.record(.video) }
-        let preview = try XCTUnwrap(insights.preview)
-        let batch = try JSONDecoder().decode(CommunityInsights.Batch.self, from: Data(preview.utf8))
-        XCTAssertEqual(batch.counts, ["video": 20])
-        model.isEnabled = false
-        model.isEnabled = true
-        XCTAssertNil(insights.preview)
+        XCTAssertTrue(reports.isEmpty)
+
+        insights.record(.video, now: now)
+        XCTAssertNotNil(insights.preview)
+        consent(false)
+        consent(true)
+        XCTAssertNil(insights.preview, "Turning sharing off clears what was pending.")
     }
 
-    func testRolloverSendsOnlyOneClosedWeekWithoutHistoryOrIdentity() throws {
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
-        model.isEnabled = true
-        var sent: [Data] = []
-        let insights = CommunityInsights(defaults: defaults, ready: true) { sent.append($0); return nil }
-        insights.setActive(true)
-        let monday = Date(timeIntervalSince1970: 345600 + 604800 * 10)
-        insights.record(.video, now: monday.addingTimeInterval(-1))
-        XCTAssertTrue(sent.isEmpty)
-        insights.record(.music, now: monday)
-        insights.record(.music, now: monday)
-        insights.record(.live, now: monday.addingTimeInterval(604800 * 2))
-        XCTAssertEqual(sent.count, 1)
-        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.first)) as? [String: Any])
-        XCTAssertEqual(Set(payload.keys), ["week", "platform", "counts"])
-        XCTAssertEqual(payload["week"] as? Int, 9)
-        XCTAssertEqual(payload["counts"] as? [String: Int], ["video": 1])
+    func testEachDeviceCountsOncePerFeaturePerWeekAndMonth() throws {
+        consent(true)
+        let insights = makeInsights()
+        func visit(_ day: String, using metrics: CommunityInsights.Metric...) throws {
+            let now = try noon(day)
+            insights.open(now: now)
+            for metric in metrics { insights.record(metric, now: now) }
+            insights.leave(now: now)
+        }
+        let week = Int(floor((try noon("2027-01-25").timeIntervalSince1970 - 345600) / 604800))
+        let january = 2027 * 12
+        func report(_ weeks: Int, _ weekly: [String], _ months: Int, _ monthly: [String]) -> CommunityInsights.Report {
+            .init(platform: reports[0].platform, week: week + weeks, weekly: weekly, month: january + months, monthly: monthly)
+        }
+
+        outcome = .retryableFailure
+        try visit("2027-01-25", using: .video, .video, .video)
+        outcome = .succeeded
+        try visit("2027-01-25", using: .video)
+        XCTAssertEqual(reports, Array(repeating: report(0, ["open", "video"], 0, ["open", "video"]), count: 2),
+                       "An offline report is retried once, however often the feature was used.")
+        reports = []
+
+        try visit("2027-01-26", using: .video)
+        XCTAssertTrue(reports.isEmpty)
+        try visit("2027-01-27", using: .music)
+        try visit("2027-02-01")
+        try visit("2027-02-08", using: .music)
+        try visit("2027-02-09", using: .music)
+        XCTAssertEqual(reports, [
+            report(0, ["music"], 0, ["music"]),
+            report(1, ["open"], 1, ["open"]),
+            report(2, ["music", "open"], 1, ["music"]),
+        ])
+    }
+
+    func testMonthChangingMidweekDoesNotRecountTheWeek() throws {
+        consent(true)
+        let insights = makeInsights()
+        try insights.leave(now: noon("2027-03-31"))
+        try insights.leave(now: noon("2027-04-01"))
+        XCTAssertEqual(reports.map(\.weekly), [["open"], []])
+        XCTAssertEqual(reports.map(\.monthly), [["open"], ["open"]])
+    }
+
+    func testUnsentActivityIsReportedForTheWeekItHappenedButNotOnceStale() throws {
+        consent(true)
+        let insights = makeInsights()
+        try insights.record(.video, now: noon("2027-01-25"))
+        try insights.flush(now: noon("2027-02-01"))
+        XCTAssertEqual(reports.map(\.weekly), [["open", "video"]])
+        try insights.record(.live, now: noon("2027-02-01"))
+        try insights.flush(now: noon("2027-04-20"))
+        XCTAssertEqual(reports.count, 1)
+    }
+
+    func testActiveProfileSettingsAreReportedMonthlyWithoutTheirProfile() throws {
+        consent(true)
+        let profile = "kid-room"
+        ThemeSettingsStore(defaults: insightsDefaults, namespace: profile).save(.dark)
+        NavigationStyleSettingsStore(defaults: insightsDefaults, namespace: profile).save(.tabBar)
+        var playback = PlaybackSettings.default
+        playback.askBeforeResuming = true
+        playback.externalPlayer = .init(player: .custom, customURLTemplate: "private://server")
+        PlaybackSettingsStore(defaults: insightsDefaults, namespace: profile).save(playback)
+        let insights = makeInsights()
+        insights.observeSettings { [insightsDefaults] in .init(defaults: insightsDefaults!, namespace: profile) }
+        let now = try noon("2027-01-25")
+        insights.open(now: now)
+        insights.flush(now: now)
+        XCTAssertEqual(reports.last?.monthly, ["open"], "The profile may not be chosen yet.")
+        insights.leave(now: now)
+        let report = try XCTUnwrap(reports.last)
+        XCTAssertEqual(report.weekly, [], "Settings are counted by month only.")
+        XCTAssertTrue(Set(report.monthly).isSuperset(of: ["settings", "theme=dark", "ask-before-resuming"]))
+        XCTAssertFalse(report.monthly.contains { $0.contains("private") || $0.contains(profile) })
+        XCTAssertTrue(Set(report.monthly).isDisjoint(with: ["theme=system", "spoilers", "identify-songs"]))
+        #if os(tvOS)
+        XCTAssertTrue(report.monthly.contains("navigation-layout=tabBar"))
+        XCTAssertFalse(report.monthly.contains { $0.hasPrefix("external-player") })
+        #else
+        XCTAssertFalse(report.monthly.contains { $0.hasPrefix("navigation-layout") })
+        XCTAssertTrue(report.monthly.contains("external-player=other"))
+        #endif
+        insights.leave(now: now)
+        XCTAssertEqual(reports.count, 2, "Unchanged settings aren't sent again.")
+    }
+
+    private func settings(iconName: String? = nil) -> [CommunityInsightsSetting] {
+        CommunityInsightsSetting.all(
+            defaults: insightsDefaults, namespace: nil, watchedLiveTV: true, iconName: iconName
+        )
+    }
+
+    func testAnUntouchedProfileReportsNoChangedSettings() {
+        let names = settings().compactMap(\.name)
+        XCTAssertEqual(names.filter { !$0.contains("=") }, [])
+        XCTAssertTrue(names.contains("theme=\(AppTheme.default.rawValue)"))
+    }
+
+    func testSettingNamesMatchSettingsSearchAndLeaveOutPersonalOnes() {
+        let settings = settings()
+        XCTAssertEqual(Set(settings.map(\.id)).count, settings.count)
+        let devices: [(CommunityInsightsSetting.Devices, SettingsSearchEntry.Platform)] = [
+            (.tv, .television), (.phone, .phone), (.tablet, .tablet),
+        ]
+        for setting in settings where setting.id != "skip-rules" {
+            guard let entry = SettingsSearchCatalog.entry(id: setting.id) else {
+                XCTFail("\(setting.id) isn't a setting"); continue
+            }
+            for (device, platform) in devices where setting.devices.contains(device) {
+                XCTAssertTrue(entry.platform == nil || entry.platform == platform
+                    || entry.platform == .mobile && platform != .television, "\(setting.id) isn't on \(platform)")
+            }
+        }
+        let personal = ["language", "audio-language", "subtitle-language", "circadian-region", "external-template"]
+        XCTAssertTrue(Set(settings.map(\.id)).isDisjoint(with: personal))
+        XCTAssertFalse(settings.contains { $0.id.hasPrefix("profile-") || $0.id.hasPrefix("tracker-enabled") })
+    }
+
+    func testInstalledIconNamesMapToTheirChoice() {
+        let icons = [nil, "Mascot", "Classic", "Retired"].map { name in
+            settings(iconName: name).first { $0.id == "plozz-logo" }?.name
+        }
+        XCTAssertEqual(icons, ["default", "mascot", "classic", "default"].map { "plozz-logo=\($0)" })
+    }
+
+    func testLiveTVSettingsCountOnlyForViewersWhoWatched() throws {
+        consent(true)
+        let insights = makeInsights()
+        insights.observeSettings { [insightsDefaults] in .init(defaults: insightsDefaults!, namespace: nil) }
+        let now = try noon("2027-01-25")
+        func live() -> [String] { reports.flatMap(\.monthly).filter { $0.hasPrefix("live-") || $0 == "channel-order" } }
+        let store = LiveTVViewSettingsStore(defaults: insightsDefaults)
+        var settings = store.load()
+        settings.sortByName = true
+        store.save(settings)
+
+        insights.leave(now: now)
+        XCTAssertEqual(live(), [])
+        insights.record(.live, now: now)
+        insights.leave(now: now)
+        XCTAssertEqual(live(), ["channel-order"], "An untouched preview default isn't a choice.")
+
+        settings.choosePreviewStyle(.topRight)
+        store.save(settings)
+        insights.leave(now: now)
+        #if os(tvOS)
+        XCTAssertEqual(live(), ["channel-order", "live-auto-preview=topRight"])
+        #endif
+    }
+
+    func testUpdatingMidweekDoesNotRecountAnEarlierVersionsReport() throws {
+        consent(true)
+        let insights = makeInsights()
+        insights.open()
+        let current = try JSONDecoder().decode(
+            CommunityInsights.Report.self, from: Data(XCTUnwrap(insights.preview).utf8)
+        )
+        insightsDefaults.removeObject(forKey: "community.active")
+        insightsDefaults.set(Data("""
+        {"week":\(current.week),"platform":"\(current.platform)","counts":{"video":3,"plex":1},\
+        "sent":{"video":2},"announced":true}
+        """.utf8), forKey: "community.weekly")
+        insights.leave()
+        XCTAssertEqual(reports.last?.weekly, ["plex"])
+        XCTAssertEqual(reports.last?.monthly, ["open"])
+        XCTAssertNil(insightsDefaults.object(forKey: "community.weekly"))
     }
 
     func testAppreciationRequiresThreeSessionsAndIsConsumedOnce() throws {

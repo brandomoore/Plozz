@@ -144,6 +144,7 @@ struct PresentationHostApp: App {
     private let continueWatchingFixture: ContinueWatchingDetailsFixture?
     private let homeHeroFixture: HomeHeroInteractionFixture?
     private let downloadsFixture: DownloadsInteractionFixture?
+    private let rotationFixture: PlayerRotationFixture?
 
     init() {
         signalProbeReadiness()
@@ -155,10 +156,13 @@ struct PresentationHostApp: App {
             ? DownloadsInteractionFixture() : nil
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
+            || ProcessInfo.processInfo.arguments.contains("--airplay")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
             let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init)
             UserDefaults.standard.set(delay, forKey: PlaybackControlsDelay.storageKey)
         }
+        rotationFixture = ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
+            ? PlayerRotationFixture() : nil
         guard ProcessInfo.processInfo.arguments.contains("--appearance-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture")
@@ -544,8 +548,8 @@ struct PresentationHostApp: App {
                 WatchlistFeedbackFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--touch-feedback-fixture") {
                 TouchFeedbackFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture") {
-                PlayerRotationFixture()
+            } else if let rotationFixture {
+                rotationFixture
             } else if ProcessInfo.processInfo.arguments.contains("--plex-user-chooser-fixture") {
                 PlexUserChooserInteractionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--profile-selection-fixture") {

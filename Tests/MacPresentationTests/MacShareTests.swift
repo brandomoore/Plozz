@@ -81,6 +81,51 @@ final class MacShareTests: XCTestCase {
         next.deactivate()
     }
 
+    func testShownPosterStaysWhenARescanRestampsItsFile() async throws {
+        let fixture = try await posterFixture()
+        defer { fixture.owner.deactivate() }
+        guard case .networkFile(let shown) = fixture.reference else { return XCTFail("Expected a share poster") }
+        let restamped = try NetworkArtworkReference(
+            accountID: shown.accountID, credentialRevision: shown.credentialRevision,
+            catalogArtworkID: shown.catalogArtworkID, representation: shown.representation,
+            sourceRevision: "restamped", contentType: shown.contentType, dimensions: shown.dimensions
+        )
+        func poster(_ file: NetworkArtworkReference) -> some View {
+            MacArtwork(candidates: [.networkFile(file)], fadeIn: true) { image, _, _ in
+                if let image { Image(decorative: image, scale: 1).resizable() } else { Color.black }
+            }.environment(fixture.session)
+        }
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 80, height: 120),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: poster(shown))
+        window.contentView = host
+        window.orderBack(nil)
+        func blue() throws -> CGFloat {
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)
+            return try XCTUnwrap(color?.usingColorSpace(.sRGB)).blueComponent
+        }
+        try await waitFor { (try? blue()) ?? 0 > 0.9 }
+
+        let reading = expectation(description: "Restamped poster read")
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        fixture.gate.hold.withLock { hold in
+            hold = {
+                reading.fulfill()
+                for await _ in gate.stream { break }
+            }
+        }
+        host.rootView = poster(restamped)
+        XCTAssertGreaterThan(try blue(), 0.9, "Poster blanked as soon as its file was restamped")
+        await fulfillment(of: [reading], timeout: 5)
+        XCTAssertGreaterThan(try blue(), 0.9, "Poster blanked while the restamped file loaded")
+    }
+
     func testWebDAVPosterCancellationAndRetirementFenceLateReads() async throws {
         let fixture = try await posterFixture()
         let owner = fixture.owner
@@ -144,13 +189,43 @@ final class MacShareTests: XCTestCase {
         let reference: ArtworkReference
     }
 
-    private func posterFixture() async throws -> PosterFixture {
+    func testWebDAVTrailerPlaysTheSidecarAndKeepsItsReaderAcrossHandoff() async throws {
+        let clip = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-software", withExtension: "mkv"))
+        let fixture = try await posterFixture(trailer: Data(contentsOf: clip))
+        let session = fixture.session
+        let viewer = fixture.owner.viewer
+        let ambient = session.ambient
+        defer { ambient.trailer.stop(); fixture.owner.deactivate() }
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        viewer.heroBackground.settings.trailerSources = .serverOnly
+        viewer.heroBackground.settings.homeTrailerEnabled = true
+        viewer.heroBackground.settings.homeTrailerMuted = true
+        viewer.heroBackground.settings.detailMode = .trailer
+        await ambient.play(fixture.item, role: .home, surface: UUID(), in: session)
+        try await waitFor { ambient.trailer.isPlaying && ambient.trailer.currentTime > 0.1 }
+        let player = try XCTUnwrap(ambient.trailer.player)
+        let position = player.currentTime
+        let detail = UUID()
+        await ambient.play(fixture.item, role: .detail, surface: detail, in: session)
+        XCTAssertTrue(ambient.trailer.player === player)
+        try await waitFor { player.currentTime > position + 0.1 }
+        XCTAssertEqual(player.volume, 0)
+        let reads = await fixture.server.requests
+        XCTAssertTrue(reads.contains { $0.target.hasSuffix("/Orbit-trailer.mkv") && $0.headers["range"] != nil })
+        ambient.release(detail)
+        XCTAssertNil(ambient.trailer.player)
+    }
+
+    private func posterFixture(trailer: Data? = nil) async throws -> PosterFixture {
         func png(_ color: Color) throws -> Data {
             let image = try XCTUnwrap(ImageRenderer(content: color.frame(width: 160, height: 240)).cgImage)
             return try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         }
-        let files = MacShareFixture(files: ["Orbit/Orbit.mkv": Data(repeating: 0, count: 1024),
-                                             "Orbit/poster.png": try png(.blue)])
+        var contents = ["Orbit/Orbit.mkv": Data(repeating: 0, count: 1024), "Orbit/poster.png": try png(.blue)]
+        contents["Orbit/Orbit-trailer.mkv"] = trailer
+        let files = MacShareFixture(files: contents)
         let remote = try png(.red)
         let gate = PosterGate()
         let listener = try LoopbackHTTPServer { request in

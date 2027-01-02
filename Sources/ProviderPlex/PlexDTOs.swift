@@ -295,6 +295,10 @@ struct PlexMedia: Decodable {
     let videoStreamDisplayTitle: String?
     let Part: [PlexPart]?
 
+    var isUnavailable: Bool {
+        Part?.contains { $0.exists == false || $0.accessible == false } == true
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.flexibleInt(.id)

@@ -27,12 +27,7 @@ python3 tools/performance.py run --platform tvOS --sim-id "$PLOZZ_SIM_ID" \
   --scenario sync-unchanged library-unchanged
 ```
 
-Alternatively, pass `--suite` instead of `--scenario`. Choose `core` (the
-default), `ui`, `matrix`, `diagnostics`, `network` or `all`. For example:
-
-```sh
-python3 tools/performance.py run --platform iOS --sim-id "$PLOZZ_SIM_ID" --suite ui
-```
+Or pass `--suite` with `core` (default), `ui`, `matrix`, `diagnostics`, `network` or `all`.
 
 - Suites filter by platform and omit `explicitOnly` scenarios, even for `all`.
   Pass explicit names once, after a single `--scenario`. An `isolatedProcess`
@@ -65,6 +60,14 @@ python3 tools/performance.py compare "$BASELINE" "$CANDIDATE"
 Runs stay in `.build/performance/runs/<id>/` with command logs, XCTest bundles
 and attachments. `compare` writes a new JSON file under
 `.build/performance/comparisons/`; it never updates a baseline.
+
+`--scenario subtitle-ass-static subtitle-ass-moving` measures timed 4K samples.
+For `--scenario subtitle-ass-long-text`, save JASSUB's pinned
+[scroll fixture](https://raw.githubusercontent.com/ThaUnknown/jassub/eaa67956c0b7dd466e0cc9c0ab4d7a35ca208778/test/fixtures/subtitles/perf/long-text.ass)
+at `.build/ass-online/long-text.ass`. Each pass starts a fresh renderer and
+includes first layout, 300 pictures at 1080p60 and the clear. An untimed replay
+compares every output pixel against full layout on a freshly cleared canvas.
+Check [picture sync on hardware](physical-device-checks.md#apple-tv-4k-subtitle-gate).
 
 ## What counts
 

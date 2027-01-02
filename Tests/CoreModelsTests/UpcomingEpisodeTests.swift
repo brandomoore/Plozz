@@ -70,9 +70,14 @@ final class UpcomingEpisodeTests: XCTestCase {
         let home = UpcomingHomeReleases(releases, now: now, calendar: calendar)
         XCTAssertEqual(home.upcoming.map(\.date), [episodes[1].airDate])
         XCTAssertTrue(home.comingSoon.isEmpty)
-        XCTAssertTrue(UpcomingHomeReleases(
+        XCTAssertEqual(home.counts.past, 1)
+        XCTAssertEqual(home.counts.duplicate, 1)
+        XCTAssertEqual(home.counts.remaining, 1)
+        let hidden = UpcomingHomeReleases(
             releases, hiddenTitles: [UpcomingRelease.titleKey(for: series)], now: now, calendar: calendar
-        ).upcoming.isEmpty)
+        )
+        XCTAssertTrue(hidden.upcoming.isEmpty)
+        XCTAssertEqual(hidden.counts.hidden, 2)
     }
 
     func testOnDeckSeriesUsesParentIdentityBeforeTheHomeLimit() {
@@ -91,6 +96,7 @@ final class UpcomingEpisodeTests: XCTestCase {
         let releases = [show, saved].flatMap { UpcomingReleaseBuilder.episodes([next], for: $0) }
             + UpcomingReleaseBuilder.episodes([later], for: other)
         let home = UpcomingHomeReleases(releases, continuingEpisodes: [history], now: now, limit: 1)
+        XCTAssertEqual(home.counts.continuing, 2)
         XCTAssertEqual(home.upcoming.map(\.item.stablePresentationID), [other.stablePresentationID])
         saved.providerIDs = ["Tvdb": "999"]
         var virtual = history

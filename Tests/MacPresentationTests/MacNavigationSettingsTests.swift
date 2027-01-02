@@ -804,6 +804,62 @@ final class MacNavigationSettingsTests: XCTestCase {
         XCTAssertEqual(table.selectedRow, 1)
     }
 
+    func testSidebarRowHighlightsUnderPointerWhileReorderable() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try connectedSession(defaults: defaults)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        root.loaded = true
+        root.hero.settings.isEnabled = false
+        let host = NSHostingView(rootView: MacBrowser(library: root).environment(session).defaultAppStorage(defaults))
+        let window = offscreenWindow(size: .init(width: 1040, height: 680))
+        window.alphaValue = 1
+        host.sizingOptions = []
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        func waitFor(_ message: String, until ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while !ready() {
+                guard ContinuousClock.now < deadline else { XCTFail(message); throw AppError.invalidResponse }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try await waitFor("Sidebar did not load") { self.reorderGrip(Key.searchKey, in: host) != nil }
+        let grip = try XCTUnwrap(reorderGrip(Key.searchKey, in: host))
+        let frame = grip.convert(grip.bounds, to: host)
+        func fill() throws -> CGFloat {
+            let image = try renderedShelf(host)
+            let scale = CGFloat(image.pixelsWide) / host.bounds.width
+            let y = host.isFlipped ? frame.midY : host.bounds.height - frame.midY
+            return try XCTUnwrap(image.colorAt(x: Int((frame.maxX - 12) * scale), y: Int(y * scale))?
+                .usingColorSpace(.sRGB)).brightnessComponent
+        }
+        let row = grip.convert(grip.bounds, to: nil)
+        func pointer(_ type: NSEvent.EventType) throws {
+            var view: NSView? = grip
+            while let current = view {
+                for area in current.trackingAreas where area.owner === current {
+                    let event = try XCTUnwrap(NSEvent.enterExitEvent(with: type,
+                        location: CGPoint(x: row.midX, y: row.midY), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1,
+                        trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil))
+                    if type == .mouseEntered { current.mouseEntered(with: event) } else { current.mouseExited(with: event) }
+                }
+                view = current.superview
+            }
+        }
+        let rest = try fill()
+        try pointer(.mouseEntered)
+        try await waitFor("The row ignored the pointer") { (try? abs(fill() - rest) > 0.02) == true }
+        try captureControl(renderedShelf(host), name: "Sidebar-Hover")
+        try pointer(.mouseExited)
+        try await waitFor("The row stayed highlighted") { (try? abs(fill() - rest) < 0.01) == true }
+    }
+
     func testMountedSidebarKeepsSelectionThroughReorderAndRecoversWhenHidden() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

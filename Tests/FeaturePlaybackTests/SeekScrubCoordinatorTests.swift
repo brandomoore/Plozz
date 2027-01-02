@@ -184,6 +184,20 @@ final class SeekScrubCoordinatorTests: XCTestCase {
         }
     }
 
+    func testResumeStartsOnceEnoughIsLoaded() async {
+        for (loaded, starts) in [(5.0, false), (8.0, true)] {
+            let (sut, _, engine, _) = makeSUT()
+            defer { sut.cancelAll() }
+            let player = BufferedWaitingPlayer(loaded: loaded)
+            engine.nowPlayingPlayer = player
+            sut.requestSeek(to: 15)
+            if starts { await waitUntil { player.startedRate != nil } }
+            else { try? await Task.sleep(for: .seconds(1)) }
+            XCTAssertEqual(player.startedRate, starts ? 1.5 : nil)
+            XCTAssertEqual(engine.pauseCount, 0)
+        }
+    }
+
     func testResumeConfirmStillKicksAPausedNativePlayer() async {
         let (sut, _, engine, _) = makeSUT()
         defer { sut.cancelAll() }
@@ -978,6 +992,30 @@ private final class ScrubInputHold: UILongPressGestureRecognizer {
 #endif
 
 // MARK: - Spies
+
+private final class BufferedWaitingPlayer: AVPlayer, @unchecked Sendable {
+    private final class Item: AVPlayerItem, @unchecked Sendable {
+        var loaded = 0.0
+        override func currentTime() -> CMTime { CMTime(seconds: 15, preferredTimescale: 600) }
+        override var loadedTimeRanges: [NSValue] {
+            [NSValue(timeRange: CMTimeRange(start: currentTime(), duration: CMTime(seconds: loaded, preferredTimescale: 600)))]
+        }
+    }
+    private let item: Item
+    private(set) var startedRate: Float?
+
+    init(loaded: Double) {
+        item = Item(asset: AVURLAsset(url: URL(string: "https://example.test/video.m3u8")!), automaticallyLoadedAssetKeys: nil)
+        item.loaded = loaded
+        super.init()
+    }
+
+    override var currentItem: AVPlayerItem? { item }
+    override var rate: Float { get { 1.5 } set {} }
+    override var timeControlStatus: AVPlayer.TimeControlStatus { .waitingToPlayAtSpecifiedRate }
+    override var reasonForWaitingToPlay: AVPlayer.WaitingReason? { .toMinimizeStalls }
+    override func playImmediately(atRate rate: Float) { startedRate = rate }
+}
 
 private final class SeekTimeControlPlayer: AVPlayer, @unchecked Sendable {
     private let reportedStatus: AVPlayer.TimeControlStatus

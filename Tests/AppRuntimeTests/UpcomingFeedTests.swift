@@ -1,8 +1,10 @@
 import CoreModels
 import FeatureHomeCore
 import Foundation
+import MetadataKit
 import ProviderJellyfin
 @testable import TestSupportNetworking
+@testable import TestSupportPerformance
 import XCTest
 
 @testable import AppRuntime
@@ -71,6 +73,167 @@ final class UpcomingFeedTests: XCTestCase {
         }
     }
 
+    func testPerformanceTrackerUpcomingRefresh() async throws {
+        try PerformanceProbe.requireEnabled()
+        let catalog = (1...10_000).map { id in
+            MediaItem(id: String(id), title: "Series \(id)", kind: .series,
+                      providerIDs: ["Tvdb": String(id)], libraryID: "shows")
+        }
+        let store = IdentityIndexSnapshotStore(.init(byIdentity: Dictionary(uniqueKeysWithValues: catalog.map {
+            (MediaIdentity.external(source: "tvdb", value: $0.id),
+             [IndexedSource(accountID: "account", itemID: $0.id, libraryID: "shows", kind: .series)])
+        })))
+        func snapshot(_ count: Int) throws -> TrackerHistorySnapshot {
+            let facts = try (0..<count).map { id in
+                let episode = id / 100 + 1
+                let series = String(id % 100 + 1)
+                return try TrackerHistoryObservation(
+                    recordID: String(id), kind: .episode,
+                    identities: [.external(source: "series-tvdb:s1e\(episode)", value: series),
+                                 .external(source: "series-trakt:s1e\(episode)", value: series)],
+                    season: 1, episode: episode, fact: .watched(at: nil)
+                )
+            }
+            return try .init(trackerID: "trakt", connectionID: "viewer", observations: facts, expectedCount: count)
+        }
+        let original = try snapshot(10_000)
+        let updated = try snapshot(10_001)
+        let episode = Self.episode()
+        try await PerformanceProbe.measure(self, scenario: "tracker-upcoming-refresh") {
+            let history = TrackerWatchHistory(enabled: true)
+            history.libraryIndex = store
+            let available = (100...102).map {
+                MediaItem(id: "episode-\($0)", title: "Episode", kind: .episode, seasonNumber: 1,
+                          episodeNumber: $0, seriesID: "1", runtime: 600)
+            }
+            let provider = UpcomingFixtureProvider(kind: .plex, items: catalog, children: ["1": available], history: history)
+            let account = ResolvedAccount(account: Account(id: "account", from: provider.session), provider: provider)
+            var releases = 0
+            for (snapshot, next) in [(original, 101), (original, 101), (updated, 102)] {
+                if history.observations.count != snapshot.observations.count { history.install(.init([snapshot])) }
+                let home = await HomeAggregator(globalRows: [.continueWatching]).content(from: [account])
+                XCTAssertEqual(home.continueWatching.compactMap(\.episodeNumber), [next])
+                let result = try await UpcomingFeedLoader.load(
+                    accounts: [account], watchlist: [], regionCode: nil, interval: Self.interval,
+                    now: Self.interval.start, requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in [episode] }
+                )
+                XCTAssertEqual(result.failedSourceCount, 0)
+                XCTAssertEqual(Set(result.releases.map(\.item.id)), Set((1...100).map(String.init)))
+                let row = UpcomingHomeReleases(result.releases, continuingEpisodes: home.continueWatching,
+                                               now: Self.interval.start, limit: 100)
+                XCTAssertEqual(Set(row.upcoming.map(\.item.id)), Set((2...100).map(String.init)))
+                releases += result.releases.count
+            }
+            return await ["catalogPages": provider.pages.count, "titleBatches": provider.batches,
+                          "rosters": provider.childReads, "releases": releases]
+        }
+    }
+
+    func testTrackerUpcomingRechecksMatchesAndDiscoversNewInterestsAndViewers() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let titles = (1...401).map {
+            MediaItem(id: String($0), title: "Series \($0)", kind: .series,
+                      providerIDs: ["Tvdb": String($0)], libraryID: "shows")
+        }
+        let provider = UpcomingFixtureProvider(kind: .plex, items: titles, history: history)
+        let source = Account(id: "account", from: provider.session)
+        let episode = Self.episode()
+        func load(_ id: String, count: Int, viewer: String = "first") async throws -> [String] {
+            let watch = try TrackerHistoryObservation(recordID: "event", kind: .series,
+                identities: [.external(source: "tvdb", value: id), .external(source: "trakt", value: id)],
+                fact: .episodeCount(watched: count, repeats: nil))
+            history.install(try .init([.init(trackerID: "simkl", connectionID: "viewer", observations: [watch], expectedCount: 1)]))
+            let result = try await UpcomingFeedLoader.load(
+                accounts: [.init(account: source, provider: provider, plexHomeUserID: viewer)],
+                watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.end,
+                requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in [episode] }
+            )
+            XCTAssertEqual(result.failedSourceCount, 0)
+            return result.releases.map(\.item.id)
+        }
+        let original = try await load("401", count: 1)
+        let removed = try await load("401", count: 0)
+        let added = try await load("400", count: 1)
+        let switched = try await load("400", count: 2, viewer: "second")
+        XCTAssertEqual(original, ["401"])
+        XCTAssertTrue(removed.isEmpty)
+        XCTAssertEqual(added, ["400"])
+        XCTAssertEqual(switched, ["400"])
+        let pages = await provider.pages
+        let batches = await provider.batches
+        XCTAssertEqual(pages, Array(repeating: [0, 200, 400], count: 3).flatMap { $0 })
+        XCTAssertEqual(batches, 1)
+    }
+
+    func testTrackerUpcomingDiscoversMissingShowsAndRejectsStaleAndDeniedMatches() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let store = IdentityIndexSnapshotStore()
+        history.libraryIndex = store
+        let watches = try ["1", "2"].map {
+            try TrackerHistoryObservation(recordID: $0, kind: .series, identities: [.external(source: "tvdb", value: $0)],
+                                          fact: .episodeCount(watched: 1, repeats: nil))
+        }
+        history.install(try .init([.init(trackerID: "simkl", connectionID: "viewer", observations: watches, expectedCount: 2)]))
+        let titles = (1...12).map {
+            MediaItem(id: String($0), title: "Series \($0)", kind: .series,
+                      providerIDs: ["Tvdb": String($0)], libraryID: "shows")
+        }
+        let initial = UpcomingFixtureProvider(kind: .emby, items: titles.filter { $0.id != "2" }, history: history)
+        let source = Account(id: "account", from: initial.session)
+        let episode = Self.episode()
+        func load(_ provider: UpcomingFixtureProvider) async throws -> UpcomingFeedSnapshot {
+            try await UpcomingFeedLoader.load(
+                accounts: [.init(account: source, provider: provider)], watchlist: [], regionCode: nil,
+                interval: Self.interval, now: Self.interval.end, requestedTitles: { [] },
+                isCurrent: { true }, schedule: { _, _ in [episode] }
+            )
+        }
+        let first = try await load(initial)
+        XCTAssertEqual(first.releases.map(\.item.id), ["1"])
+        let expanded = UpcomingFixtureProvider(kind: .emby, items: titles, history: history)
+        let both = try await load(expanded)
+        XCTAssertEqual(Set(both.releases.map(\.item.id)), ["1", "2"])
+        var changed = titles
+        changed[0].id = "replacement"
+        let replaced = UpcomingFixtureProvider(kind: .emby, items: changed, history: history)
+        let refreshed = try await load(replaced)
+        XCTAssertEqual(Set(refreshed.releases.map(\.item.id)), ["replacement", "2"])
+        let batches = await replaced.batches
+        XCTAssertEqual(batches, 1)
+        let denied = UpcomingFixtureProvider(kind: .emby, items: changed, history: history, denyBatch: true)
+        let revoked = try await load(denied)
+        XCTAssertTrue(revoked.releases.isEmpty)
+        XCTAssertEqual(revoked.failedAccountIDs, ["account"])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = UpcomingFeedCache(directory: directory)
+        let model = UpcomingFeedModel(cache: cache)
+        await model.refresh(scope: "viewer", namespace: nil, cacheScope: "viewer", isCurrent: { true }) { refreshed }
+        XCTAssertEqual(model.visibleReleases.count, 2)
+        await model.refresh(scope: "viewer", namespace: nil, force: true, cacheScope: "viewer", isCurrent: { true }) { revoked }
+        XCTAssertTrue(model.visibleReleases.isEmpty)
+        XCTAssertTrue(model.homeReleases(now: Self.day).upcoming.isEmpty)
+        let cached = await cache.load(scope: "viewer", namespace: nil)
+        XCTAssertTrue(try XCTUnwrap(cached).releases.isEmpty)
+        let pages = await denied.pages
+        XCTAssertTrue(pages.isEmpty)
+        store.update(.empty)
+        let reindexed = try await load(denied)
+        XCTAssertEqual(Set(reindexed.releases.map(\.item.id)), ["replacement", "2"])
+        let rescanned = await denied.pages
+        XCTAssertEqual(rescanned, [0])
+    }
+
+    private func upcomingEvents(refresh: UUID? = nil) throws -> [[String: Any]] {
+        let scope = DiagnosticExportScope()
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["upcoming"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let alias = refresh.map { scope.alias(for: $0.uuidString) }
+        return entries.filter { $0["refresh"] as? String == alias }.compactMap { $0["milestone"] as? [String: Any] }
+    }
+
     func testTrackerOnlyUpcomingDoesNotScanSeriesWhileWaitingForHistory() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let show = MediaItem(id: "returning", title: "Returning", kind: .series, providerIDs: ["Tvdb": "7"])
@@ -95,16 +258,59 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(result.releases.map(\.item.id), ["returning"])
         let reads = await provider.historyReads
         XCTAssertEqual(reads, 0)
-        let scope = DiagnosticExportScope()
-        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
-        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let timeline = try XCTUnwrap(report["upcoming"] as? [String: Any])
-        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
-        let events = entries.compactMap { $0["milestone"] as? [String: Any] }
+        let events = try upcomingEvents()
         let catalogs = events.compactMap { $0["catalog"] as? [String: Any] }
         XCTAssertEqual(catalogs.suffix(2).compactMap { $0["trackerRecords"] as? Int }, [0, 1])
         XCTAssertEqual(events.compactMap { $0["catalogRead"] as? [String: Any] }.last?["watching"] as? Int, 1)
         XCTAssertEqual(events.compactMap { $0["refreshed"] as? [String: Any] }.last?["releases"] as? Int, 1)
+    }
+
+    func testSavedScheduleRecoversServerIDsWithoutChangingWatchlistOrHiddenTitleIdentity() async throws {
+        let key = try XCTUnwrap(MediaAliasLocalSourceKey(accountDescriptorID: "account", providerItemID: "second"))
+        let record = try XCTUnwrap(MediaAliasRecord(kind: .series, localSources: [key]))
+        let first = MediaItem(id: "first", title: "First", kind: .series, providerIDs: ["Tmdb": "1"], sourceAccountID: "account")
+        let second = MediaItem(id: record.id.description, title: "Second", kind: .series,
+                               watchlistAliasID: record.id, providerIDs: ["Tmdb": "2"], locallyValidatedPlayableSource: false)
+        let conflict = MediaItem(id: "third", title: "Third", kind: .series, providerIDs: ["Tmdb": "3"], sourceAccountID: "account")
+        let other = MediaItem(id: "first", title: "Other", kind: .series, providerIDs: ["Tmdb": "4"], sourceAccountID: "other")
+        let provider = UpcomingFixtureProvider(kind: .jellyfin, items: [
+            MediaItem(id: "second", title: "Second", kind: .series, providerIDs: ["Tmdb": "2", "Tvdb": "22"])
+        ], libraries: [], seriesIDs: [
+            "first": ["Tmdb": "1", "Tvdb": "11"], "third": ["Tmdb": "9", "Tvdb": "99"]
+        ])
+        let episode = Self.episode()
+        let snapshot = try await UpcomingFeedLoader.load(
+            accounts: [.init(account: Account(id: "account", from: provider.session), provider: provider)],
+            watchlist: [first, second, conflict, other], aliases: .init(records: [record]),
+            regionCode: nil, interval: Self.interval, requestedTitles: { [] }, isCurrent: { true },
+            schedule: { item, _ in
+                guard let tvdb = item.providerID(.tvdb) else { return [] }
+                XCTAssertEqual(tvdb, item.providerID(.tmdb) == "1" ? "11" : "22")
+                if item.id == "first" { XCTAssertTrue(ContentClassifier.isAnime(item)) }
+                return [episode]
+            }
+        )
+        let batches = await provider.identityRequests
+        XCTAssertEqual(batches, [["first", "second", "third"]])
+        XCTAssertEqual(Set(snapshot.releases.map(\.titleKey)), Set([first, second].map(UpcomingRelease.titleKey)))
+        XCTAssertTrue(snapshot.releases.allSatisfy { $0.interests == [.watchlist] && $0.item.providerID(.tvdb) == nil })
+        XCTAssertEqual(snapshot.failedSourceCount, 0)
+    }
+
+    func testFailedSavedIdentityLookupKeepsOriginalScheduleAndReportsMissingDates() async throws {
+        let provider = UpcomingFixtureProvider(kind: .emby, items: [], libraries: [], denyBatch: true)
+        let saved = ["1", "2"].map {
+            MediaItem(id: $0, title: $0, kind: .series, providerIDs: ["Tmdb": $0], sourceAccountID: "account")
+        }
+        let episode = Self.episode()
+        let snapshot = try await UpcomingFeedLoader.load(
+            accounts: [.init(account: Account(id: "account", from: provider.session), provider: provider)],
+            watchlist: saved, regionCode: nil, interval: Self.interval, requestedTitles: { [] }, isCurrent: { true },
+            schedule: { item, _ in item.id == "1" ? [episode] : [] }
+        )
+        XCTAssertEqual(snapshot.releases.map(\.item.id), ["1"])
+        XCTAssertGreaterThan(snapshot.failedSourceCount, 0)
+        XCTAssertEqual(snapshot.failedTitleInterests[UpcomingRelease.titleKey(for: saved[1])], [.watchlist])
     }
 
     func testWatchlistedAndRequestedShowsAndMoviesCarryTheirInterests() async throws {
@@ -246,11 +452,24 @@ final class UpcomingFeedTests: XCTestCase {
                 movieAvailability: { _, region in .init(regionCode: region, releaseDatesAvailable: available) }
             )
             XCTAssertEqual(result.failedSourceCount, available ? 0 : 1)
+            let schedules = try upcomingEvents().compactMap { $0["scheduleResult"] as? [String: Any] }
+            let saved = try XCTUnwrap(schedules.last { $0["watching"] as? Bool == false })
+            XCTAssertEqual(saved["noDates"] as? Int, available ? 1 : 0)
+            XCTAssertEqual(saved["failures"] as? Int, available ? 0 : 1)
             XCTAssertEqual(
                 result.failedTitleInterests,
                 available ? [:] : [UpcomingRelease.titleKey(for: film): [.watchlist]]
             )
         }
+        let show = MediaItem(id: "show", title: "Show", kind: .series)
+        _ = try await UpcomingFeedLoader.load(
+            accounts: [], watchlist: [show], regionCode: nil, interval: Self.interval,
+            requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in throw CancellationError() }
+        )
+        let schedules = try upcomingEvents().compactMap { $0["scheduleResult"] as? [String: Any] }
+        let saved = try XCTUnwrap(schedules.last { $0["watching"] as? Bool == false })
+        XCTAssertEqual(saved["cancelled"] as? Int, 1)
+        XCTAssertEqual(saved["noDates"] as? Int, 0)
     }
 
     func testLaterDigitalDateDoesNotReintroduceAnAlreadyReleasedMovie() async throws {
@@ -291,6 +510,7 @@ final class UpcomingFeedTests: XCTestCase {
         let series = MediaItem(id: "first-show", title: "First", kind: .series)
         var inProgress = MediaItem(id: "episode", title: "Episode", kind: .episode)
         inProgress.seriesID = series.id
+        inProgress.resumePosition = 120
         let provider = UpcomingFixtureProvider(kind: .plex, items: [series], continuing: [inProgress])
         let episode = Self.episode()
         let snapshot = try await UpcomingFeedLoader.load(
@@ -299,6 +519,8 @@ final class UpcomingFeedTests: XCTestCase {
             requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in [episode] }
         )
         XCTAssertEqual(snapshot.releases.map(\.item.id), ["first-show"])
+        let enrolled = try XCTUnwrap(snapshot.releases.first?.item)
+        XCTAssertEqual(MediaItemActionCatalog.dropAction(for: enrolled, isDropped: false), .dropShow)
         let playbackReads = await provider.playbackReads
         XCTAssertEqual(playbackReads, 0)
     }
@@ -447,8 +669,12 @@ final class UpcomingFeedTests: XCTestCase {
         guard case .empty = hidden else { return XCTFail("A hidden Upcoming row does not replace the empty state") }
     }
 
-    func testScopeChangeRejectsOldCompletionEvenWhenLoaderIgnoresCancellation() async {
+    func testScopeChangeRejectsOldCompletionEvenWhenLoaderIgnoresCancellation() async throws {
         let model = UpcomingFeedModel()
+        let history = TrackerWatchHistory(enabled: true)
+        model.trackerHistory = history
+        let refresh = UUID()
+        history.diagnosticRefresh = refresh
         let gate = UpcomingTestGate()
         let started = expectation(description: "Old load entered")
         let oldRelease = Self.release("old")
@@ -464,6 +690,7 @@ final class UpcomingFeedTests: XCTestCase {
         }
         await fulfillment(of: [started], timeout: 2)
         current = "new"
+        history.diagnosticRefresh = UUID()
         await model.refresh(scope: "new", namespace: "new", isCurrent: { current == "new" }) {
             .init(releases: [newRelease])
         }
@@ -471,6 +698,16 @@ final class UpcomingFeedTests: XCTestCase {
         await old.value
         XCTAssertEqual(model.releases.map(\.item.id), ["new"])
         XCTAssertFalse(model.isLoading)
+        let events = try upcomingEvents(refresh: refresh)
+        XCTAssertTrue(events.contains { $0["superseded"] != nil })
+        XCTAssertFalse(events.contains { $0["published"] != nil })
+
+        let cancelled = UUID()
+        history.diagnosticRefresh = cancelled
+        await model.refresh(scope: "new", namespace: "new", force: true, isCurrent: { true }) {
+            throw CancellationError()
+        }
+        XCTAssertTrue(try upcomingEvents(refresh: cancelled).contains { $0["cancelled"] != nil })
     }
 
     func testEpisodesPublishWhilePersonalRequestsAreStillLoading() async throws {
@@ -633,6 +870,41 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(model.visibleReleases.count, 1)
         await model.refresh(scope: "scope", namespace: "alice", isCurrent: { true }) { .init(releases: [old]) }
         XCTAssertTrue(model.visibleReleases.isEmpty)
+    }
+
+    func testRemovingSequelBeforeWatchingArrivesHidesTheMergedBatchAndLaterDates() async throws {
+        let suite = "upcoming-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = UpcomingFeedModel(defaults: defaults)
+        var first = Self.episode()
+        first.aniListAiringID = 501
+        var second = Self.episode()
+        second.episodeNumber = 2
+        var later = Self.episode()
+        later.episodeNumber = 3
+        later.airDate = Self.day.addingTimeInterval(7 * 86_400)
+        let show = MediaItem(id: "parent", title: "Series", kind: .series, providerIDs: ["Tvdb": "7"])
+        let sequel = MediaItem(id: "season", title: "Season", kind: .series, providerIDs: ["AniList": "42"])
+        let saved = UpcomingReleaseBuilder.episodes([first], for: sequel, interests: [.watchlist])
+        let watching = UpcomingReleaseBuilder.episodes([first, second, later], for: show)
+        await model.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init(releases: saved) }
+        model.hide(try XCTUnwrap(model.visibleReleases.first))
+        for input in [saved + watching, watching + saved] {
+            let merged = UpcomingReleaseBuilder.merging(input)
+            XCTAssertEqual(merged.map(\.episodes.count), [2, 1])
+            XCTAssertEqual(merged.first?.interests, [.watching, .watchlist])
+            await model.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) { .init(releases: merged) }
+            XCTAssertTrue(model.visibleReleases.isEmpty)
+            XCTAssertTrue(model.homeReleases(now: Self.day).upcoming.isEmpty)
+        }
+        model.undoHide()
+        XCTAssertEqual(model.visibleReleases.map(\.item.id), ["parent", "parent"])
+        model.hide(try XCTUnwrap(model.visibleReleases.first))
+        await model.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) { .init(releases: saved) }
+        XCTAssertTrue(model.visibleReleases.isEmpty)
+        model.undoHide()
+        XCTAssertEqual(model.visibleReleases, saved)
     }
 
     func testRequestFailureRetainsShowInterestWithoutRestoringRemovedWatchlistMembership() async {
@@ -829,7 +1101,7 @@ private actor UpcomingTestGate {
     }
 }
 
-private actor UpcomingFixtureProvider: MediaProvider {
+actor UpcomingFixtureProvider: LibraryItemBatchProviding, SeriesScheduleMetadataProviding {
     nonisolated let trackerWatchHistory: TrackerWatchHistory?
     nonisolated let session: UserSession
     nonisolated let kind: ProviderKind
@@ -841,7 +1113,12 @@ private actor UpcomingFixtureProvider: MediaProvider {
     private let failsContinuing: Bool
     private let availableLibraries: [MediaLibrary]
     private let failsLibraries: Bool
+    private let denyBatch: Bool
+    private let seriesIDs: [String: [String: String]]
+    private(set) var identityRequests: [[String]] = []
     private(set) var pages: [Int] = []
+    private(set) var batches = 0
+    private(set) var childReads = 0
     private(set) var libraryReads = 0
     private(set) var playbackReads = 0
     private(set) var historyReads = 0
@@ -850,9 +1127,11 @@ private actor UpcomingFixtureProvider: MediaProvider {
         kind: ProviderKind, items: [MediaItem], continuing: [MediaItem] = [], failsContinuing: Bool = false,
         libraries: [MediaLibrary] = [.init(id: "shows", title: "Shows", kind: .series)],
         failsLibraries: Bool = false, children: [String: [MediaItem]] = [:], failingChildID: String? = nil,
-        history: TrackerWatchHistory? = nil
+        history: TrackerWatchHistory? = nil, denyBatch: Bool = false, seriesIDs: [String: [String: String]] = [:]
     ) {
         trackerWatchHistory = history
+        self.denyBatch = denyBatch
+        self.seriesIDs = seriesIDs
         self.kind = kind
         catalog = items
         self.continuing = continuing
@@ -883,6 +1162,20 @@ private actor UpcomingFixtureProvider: MediaProvider {
         guard let item = catalog.first(where: { $0.id == id }) else { throw AppError.notFound }
         return item
     }
+    func seriesScheduleItems(for ids: [String]) async throws -> [String: MediaItem] {
+        identityRequests.append(ids)
+        if denyBatch { throw AppError.serverUnreachable }
+        return Dictionary(uniqueKeysWithValues: ids.compactMap { id in
+            guard let values = seriesIDs[id] else { return nil }
+            return (id, MediaItem(id: id, title: id, kind: .series, tags: ["Anime"], providerIDs: values))
+        })
+    }
+    func libraryItems(ids: [String]) async throws -> [MediaItem] {
+        batches += 1
+        if denyBatch { throw AppError.accessRestricted }
+        let wanted = Set(ids)
+        return catalog.filter { wanted.contains($0.id) }
+    }
     func continueWatching(limit: Int) async throws -> [MediaItem] {
         historyReads += 1
         if failsContinuing { throw AppError.invalidResponse }
@@ -890,6 +1183,7 @@ private actor UpcomingFixtureProvider: MediaProvider {
     }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func children(of itemID: String) async throws -> [MediaItem] {
+        childReads += 1
         if itemID == failingChildID { throw AppError.invalidResponse }
         return childItems[itemID] ?? []
     }

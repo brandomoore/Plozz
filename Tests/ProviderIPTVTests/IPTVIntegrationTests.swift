@@ -1485,6 +1485,10 @@ final class IPTVIntegrationTests: XCTestCase {
         ])
         let provider = try await makeXtreamGuideProvider(guideIndex: index) { _, _, _, _, _ in [] }
         await index.beforeNextAnswer {
+            IPTVFixture.state.handler = { request in
+                request.url?.query?.contains("action=get_live_streams") == true
+                    ? (200, [:], Data(Self.mixedLineup.utf8)) : try Self.xtream(request)
+            }
             _ = try await provider.refreshLiveTVAvailability()
         }
         let programmes = try await provider.liveTVGuide(channelIDs: ["live:10"], from: from, to: to)
@@ -2356,17 +2360,8 @@ final class IPTVIntegrationTests: XCTestCase {
                 streamID: "11", isLive: true
             ), into: .incoming)
             try legacy.commitImport(library: "live", scope: "live")
-            let stamp = try XCTUnwrap(legacy.state("live"))
-            try legacy.saveLineup([
-                IPTVLineupEntry(IPTVRecord(
-                    item: MediaItem(id: "live:10", title: "Alpha", kind: .video, libraryID: "live"),
-                    streamID: "10", isLive: true
-                )),
-                IPTVLineupEntry(IPTVRecord(
-                    item: MediaItem(id: "live:11", title: "Bravo", kind: .video, libraryID: "live"),
-                    streamID: "11", isLive: true
-                ))
-            ], token: [stamp, "", "", "", "2"].joined(separator: "|"))
+            let revision = try XCTUnwrap(legacy.liveRevision())
+            XCTAssertNotNil(try legacy.lineup(token: revision))
             // A pre-upgrade saved lineup must open without decoding the full catalog.
             try legacy.execute("UPDATE entries SET payload = x'00' WHERE live = 1")
         }

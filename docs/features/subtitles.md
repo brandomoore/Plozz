@@ -52,8 +52,22 @@ Delay the track by one second (on Mac, **Later** four times). Replay the
 action: the line should appear one second later. Reset and replay to see
 the original timing. Choose **Off** and replay again: the line should be gone.
 
+- **Authored ASS:** Choose a sign that changes at a hard cut and a moving
+  karaoke line. Keep source formatting. When something passes in front of
+  the sign, look for lettering or a mask covering it. Pause and seek to
+  the first translated picture. Check that the sign appears without resuming.
+  Compare placement, sharpness and
+  the first and last visible pictures with the
+  [Apple TV frame probe](../physical-device-checks.md#frame-by-frame-subtitles).
+- **HDR dialogue:** Check that an embedded SRT line stays visible through
+  the whole cue, clears in a real pause and returns with the next line.
+  Adjacent plain lines should not briefly disappear or stack. Repeat with
+  an external file and the [Apple TV network gate](../physical-device-checks.md#apple-tv-4k-subtitle-gate).
 - **Two languages:** Swap their placement and change size. Show and hide
   the controls. Both lines should be readable when due and gone in a gap.
+- **Up Next:** With **Auto-Move Away from Controls** on, bottom dialogue
+  stays above the card as lines change width. Dismiss it to restore the
+  saved position. Turn the setting off and confirm captions stay put.
 - **Next episode:** With **Remember subtitles per series** on, choose a
   forced track. Advance to an episode with different track numbers. Expect
   the same language and forced passages, not the old number or full dialogue.

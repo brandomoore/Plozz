@@ -70,6 +70,41 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         }
     }
 
+    func testAGrowingWindowRedrawsTheControlsAtMostOnceASecond() async {
+        let engine = LiveEngineSpy()
+        engine.liveSnapshot.seekableRange = 0...100
+        engine.liveSnapshot.position = 100
+        engine.liveSnapshot.behindLiveSeconds = 0
+        let model = makeModel(engine: engine)
+        defer { model.stop() }
+        await model.start()
+        model.refreshFromEngine()
+        func changes(after update: () -> Void) -> Int {
+            let changes = LiveChannelObservationChanges()
+            withObservationTracking {
+                _ = (model.seekWindowSeconds, model.transportSeekRange)
+            } onChange: { changes.record() }
+            update()
+            return changes.count
+        }
+        func move(to range: ClosedRange<TimeInterval>?) {
+            engine.liveSnapshot.seekableRange = range
+            if let range { engine.liveSnapshot.position = range.upperBound }
+            model.refreshFromEngine()
+        }
+        XCTAssertEqual(changes { for end in [100.25, 100.5, 100.75] { move(to: 0...end) } }, 0)
+        XCTAssertEqual(model.transportSeekRange?.upperBound, 100.75, "A seek must still use the newest edge.")
+        XCTAssertEqual(changes { move(to: 0...101) }, 1)
+        XCTAssertEqual(changes { move(to: 0.5...101) }, 1, "A shrinking window must update immediately.")
+        XCTAssertEqual(changes { move(to: 0.5...100.8) }, 1, "A reset window must update immediately.")
+        XCTAssertEqual(changes { model.seek(to: 50, coalescing: false) }, 1)
+        XCTAssertEqual(model.seekPosition, 50)
+        XCTAssertEqual(changes { model.seek(behindLive: 0, coalescing: false) }, 1)
+        XCTAssertEqual(model.seekPosition, 100.8)
+        XCTAssertEqual(changes { move(to: nil) }, 1)
+        XCTAssertNil(model.transportSeekRange)
+    }
+
     func testVolumeBoostRollbackRefreshesLiveControlsWithoutChangingTracks() async {
         let engine = LiveEngineSpy()
         let model = LiveChannelPlayerModel(
@@ -2328,6 +2363,12 @@ final class LiveEngineSpy: LiveChannelEngine {
     var currentTime: TimeInterval { liveSnapshot.position }
     var presentedSubtitleTime: TimeInterval?
     var subtitlePresentationTime: TimeInterval { presentedSubtitleTime ?? currentTime }
+    var dialogueFrameDuration: TimeInterval = 0
+    var decodedSubtitleClock: SubtitlePresentationClock?
+    var subtitlePictures: [SubtitlePicture] = []
+    func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture] {
+        subtitlePictures.filter { (start...end).contains($0.presentation) }
+    }
     var duration: TimeInterval = 0
     var furthestObservedPosition: TimeInterval { 0 }
     var audioTracks: [MediaTrack] = []

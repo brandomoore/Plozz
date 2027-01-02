@@ -450,9 +450,12 @@ final class CrashDiagnosticsTests: XCTestCase {
                         failure: .init(.serverHTTP(401)))
         let journal = await playback.export(scope: scope)
         let library = LibraryDiagnosticJournal()
-        library.recordHistory(.snapshot(service: .trakt, observations: 0, failure: .init(AppError.unknown(privateValues[0]))))
-        library.recordContinuing(.scanLimit(read: 1000, total: 1200), account: "private-account")
-        library.recordUpcoming(.catalog(provider: .plex, trackerRecords: 0), account: "private-account")
+        let refresh = UUID()
+        LibraryDiagnosticJournal.$refreshID.withValue(refresh) {
+            library.recordHistory(.snapshot(service: .trakt, observations: 0, failure: .init(AppError.unknown(privateValues[0]))))
+            library.recordContinuing(.scanLimit(read: 1000, total: 1200), account: "private-account")
+            library.recordUpcoming(.catalog(provider: .plex, trackerRecords: 0), account: "private-account")
+        }
         library.record(.init(provider: .plex, operation: .libraryBrowse, failures: [
             .init(
                 section: .collections, error: .unknown(privateValues.joined(separator: " ")),
@@ -551,6 +554,10 @@ final class CrashDiagnosticsTests: XCTestCase {
                 let source = checkpoint("continueWatching")?["source"] as? String
                 XCTAssertNotNil(source)
                 XCTAssertEqual(source, checkpoint("upcoming")?["source"] as? String)
+                XCTAssertFalse(text.contains(refresh.uuidString))
+                for name in ["trackerHistory", "continueWatching", "upcoming"] {
+                    XCTAssertEqual(checkpoint(name)?["refresh"] as? String, scope.alias(for: refresh.uuidString))
+                }
                 let libraryEntry = libraryReport?["entries"] as? [[String: Any]]
                 let libraryFacts = libraryEntry?.first?["facts"] as? [String: Any]
                 let libraryFailure = (libraryFacts?["failures"] as? [[String: Any]])?.first

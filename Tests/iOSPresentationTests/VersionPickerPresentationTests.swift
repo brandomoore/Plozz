@@ -48,7 +48,7 @@ final class VersionPickerPresentationTests: XCTestCase {
         }
     }
 
-    func testContextMenuPickerUsesTheSameVersionCards() async throws {
+    func testContextMenuPickerUsesTheSameVersionRows() async throws {
         try await assertFacts(
             MediaVersionPicker(versions: versions, selectedVersionID: "remux", onSelect: { _ in }),
             width: 390, typeSize: .large, name: "version-context", expectedTitle: "Version"
@@ -166,26 +166,27 @@ final class VersionPickerPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
+        let releases = filenames.map { filename in
+            MediaVersion(
+                id: filename, fileName: filename, height: 2160,
+                sizeBytes: 8_700_000_000, videoCodec: "hevc",
+                sourceMetadata: .init(video: .init(codec: "hevc", height: 2160))
+            )
+        }
         for width in [350.0, 736.0] {
             for typeSize in [DynamicTypeSize.large, .accessibility2] {
                 window.frame = CGRect(x: 0, y: 0, width: width + 32, height: 1024)
-                window.rootViewController = UIHostingController(rootView: VStack(spacing: 12) {
-                    ForEach(filenames, id: \.self) { filename in
-                        MediaVersionChoiceButton(presentation: .init(.init(
-                            id: filename, fileName: filename, height: 2160,
-                            sizeBytes: 8_700_000_000, videoCodec: "hevc",
-                            sourceMetadata: .init(video: .init(codec: "hevc", height: 2160))
-                        )), action: {})
-                    }
-                }
-                .frame(width: width)
-                .environment(\.locale, Locale(identifier: "en_US"))
-                .environment(\.themePalette, .dark)
-                .environment(\.colorScheme, .dark)
-                .environment(\.dynamicTypeSize, typeSize)
-                .padding(16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(.black))
+                window.rootViewController = UIHostingController(rootView:
+                    MediaVersionChoiceRows(versions: releases, selectedVersionID: filenames.first) { _ in }
+                        .frame(width: width)
+                        .environment(\.locale, Locale(identifier: "en_US"))
+                        .environment(\.themePalette, .dark)
+                        .environment(\.colorScheme, .dark)
+                        .environment(\.dynamicTypeSize, typeSize)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .background(.black)
+                )
                 window.makeKeyAndVisible()
                 window.layoutIfNeeded()
                 try await Task.sleep(for: .milliseconds(300))
@@ -211,7 +212,7 @@ final class VersionPickerPresentationTests: XCTestCase {
         }
     }
 
-    func testStructuredSourceDescriptionRendersAsCleanFileFacts() async throws {
+    func testStructuredSourceDescriptionRendersAsCleanFileFacts() throws {
         let version = MediaVersion(
             id: "structured", name: """
             4K ●●●●●
@@ -228,24 +229,8 @@ final class VersionPickerPresentationTests: XCTestCase {
                 audioLanguages: ["eng", "fra"]
             )
         )
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
-              ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive })
-        let previous = scene.windows.first(where: \.isKeyWindow)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        window.overrideUserInterfaceStyle = .dark
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKeyAndVisible()
-        }
         for typeSize in [DynamicTypeSize.large, .accessibility2] {
-            window.rootViewController = UIHostingController(rootView: MediaVersionChoiceButton(
+            let renderer = ImageRenderer(content: MediaVersionChoiceButton(
                 presentation: .init(version, locale: Locale(identifier: "en_US")), action: {}
             )
             .frame(width: 350)
@@ -255,14 +240,9 @@ final class VersionPickerPresentationTests: XCTestCase {
             .environment(\.colorScheme, .dark)
             .environment(\.themePalette, .dark)
             .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.black))
-            window.makeKeyAndVisible()
-            window.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(300))
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
-            }
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.uiImage)
             let attachment = XCTAttachment(image: image)
             attachment.name = "clean-file-facts-\(typeSize)"
             attachment.lifetime = .keepAlways
@@ -274,7 +254,8 @@ final class VersionPickerPresentationTests: XCTestCase {
             request.minimumTextHeight = 0.001
             request.customWords = ["4K", "HEVC"]
             try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            var text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            text += " " + (try invertedText(in: image, request: request))
             for fact in ["9 GB", "45m", "Example", "4K", "HEVC", "English"] {
                 XCTAssertTrue(text.contains(fact), "Missing \(fact): \(text)")
             }
@@ -465,19 +446,23 @@ final class VersionPickerPresentationTests: XCTestCase {
                                   "Language badges must sit below the release filename.")
                 observedBadgeFooter = true
             }
-            let inverted = CIImage(cgImage: try XCTUnwrap(image.cgImage)).applyingFilter("CIColorInvert")
-            let invertedImage = try XCTUnwrap(CIContext().createCGImage(inverted, from: inverted.extent))
-            try VNImageRequestHandler(cgImage: invertedImage).perform([request])
-            visible += " " + (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            visible += " " + (try invertedText(in: image, request: request))
             if offset >= bottom { break }
         }
         for fact in ["Extended", "4K", "42 GB", visibleLanguage, "+9", "HEVC", "TrueHD", "80 Mbps", "2h", "GROUP.mkv"] {
             XCTAssertTrue(visible.localizedCaseInsensitiveContains(fact), "Missing \(fact) in \(name) at \(width): \(visible)")
         }
-        XCTAssertTrue(observedBadgeFooter, "The version card's filename and badge footer must remain visible together.")
+        XCTAssertTrue(observedBadgeFooter, "The version row's filename and badge footer must remain visible together.")
         XCTAssertFalse(visible.contains("filename="))
         XCTAssertFalse(visible.contains("media_type"))
         XCTAssertFalse(visible.contains(hiddenLanguage), "Additional languages belong behind the compact count, not ten chips.")
+    }
+
+    private func invertedText(in image: UIImage, request: VNRecognizeTextRequest) throws -> String {
+        let inverted = CIImage(cgImage: try XCTUnwrap(image.cgImage)).applyingFilter("CIColorInvert")
+        let invertedImage = try XCTUnwrap(CIContext().createCGImage(inverted, from: inverted.extent))
+        try VNImageRequestHandler(cgImage: invertedImage).perform([request])
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
     private func scrollView(in view: UIView) -> UIScrollView? {

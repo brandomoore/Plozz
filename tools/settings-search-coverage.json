@@ -4574,7 +4574,7 @@
         "manage-profiles"
       ],
       "controls": {
-        "Sources/AppShellMac/MacPlexHome.swift|MacPlexUserChoices|body|Button|user.name": 1,
+        "Sources/AppShellMac/MacPlexHome.swift|MacPlexUserChoices|rows|Button|user.name": 1,
         "Sources/AppShellMac/MacProfileManagement.swift|MacPlexProfilePicker|body|Button|\"Retry\"": 1
       }
     },

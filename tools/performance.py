@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import importlib.util
@@ -31,6 +32,118 @@ FLAGS = [
     "ONLY_ACTIVE_ARCH=YES", "CODE_SIGNING_ALLOWED=NO",
 ]
 METRICS = ("wallMilliseconds", "cpuMilliseconds", "residentBytes", "residentDeltaBytes")
+
+
+def _is_ci(env):
+    return env.get("CI") == "true" or env.get("GITHUB_ACTIONS") == "true"
+
+
+def shared_build_cache_args(env=None):
+    """Return Xcode 27 shared CAS + module cache build settings (matches local-build.sh)."""
+    source = os.environ if env is None else env
+    enabled = source.get("PLOZZ_SHARED_CACHE", "")
+    if not enabled:
+        enabled = "0" if _is_ci(source) else "1"
+    if enabled == "0":
+        return []
+    default_dd = Path.home() / "Library/Developer/Xcode/DerivedData"
+    cas_path = Path(source.get("PLOZZ_COMPILATION_CACHE_PATH") or str(default_dd / "CompilationCache.noindex"))
+    module_cache = Path(source.get("PLOZZ_MODULE_CACHE_PATH") or str(default_dd / "ModuleCache.noindex"))
+    limit_mb = source.get("PLOZZ_COMPILATION_CACHE_LIMIT_MB") or "20480"
+    if not limit_mb.isdigit() or int(limit_mb) <= 0:
+        raise Failure(f"Invalid PLOZZ_COMPILATION_CACHE_LIMIT_MB: {limit_mb}")
+    if cas_path.is_symlink() or module_cache.is_symlink():
+        raise Failure("Refusing redirected shared build caches.")
+    return [
+        "COMPILATION_CACHE_ENABLE_CACHING=YES",
+        f"COMPILATION_CACHE_CAS_PATH={cas_path}",
+        f"COMPILATION_CACHE_LIMIT_SIZE={limit_mb}",
+        f"MODULE_CACHE_DIR={module_cache}",
+    ]
+
+
+@contextlib.contextmanager
+def host_build_slot(env=None, deadline=None):
+    """Acquire one of the shared host Xcode build slots and yield `-jobs` args."""
+    source = os.environ if env is None else env
+    raw_jobs = source.get("PLOZZ_XCODE_JOBS", "")
+    auto_jobs = False
+    if not raw_jobs:
+        if _is_ci(source):
+            jobs = 0
+        else:
+            jobs = 10
+            auto_jobs = True
+    elif raw_jobs.isdigit():
+        jobs = int(raw_jobs)
+    else:
+        raise Failure(f"Invalid PLOZZ_XCODE_JOBS: {raw_jobs}")
+
+    raw_slots = source.get("PLOZZ_MAX_CONCURRENT_BUILDS", "")
+    if not raw_slots:
+        max_slots = 0 if _is_ci(source) else 2
+    elif raw_slots.isdigit():
+        max_slots = int(raw_slots)
+    else:
+        raise Failure(f"Invalid PLOZZ_MAX_CONCURRENT_BUILDS: {raw_slots}")
+
+    if max_slots == 0:
+        yield (["-jobs", str(jobs)] if jobs > 0 else [])
+        return
+
+    slots_dir = Path(source.get("PLOZZ_HOST_BUILD_SLOTS_DIR") or str(Path.home() / ".local/state/plozz-build-slots"))
+    if slots_dir.is_symlink():
+        raise Failure("Refusing redirected host build slots.")
+    slots_dir.mkdir(parents=True, exist_ok=True)
+    slot_paths = [slots_dir / f"slot-{i}.lock" for i in range(max_slots)]
+    for path in slot_paths:
+        if path.is_symlink():
+            raise Failure(f"Refusing redirected host build slot lock: {path}")
+
+    wait_deadline = time.monotonic() + 3600 if deadline is None else deadline
+    announced = False
+    lock_fh = None
+    acquired_path = None
+    while lock_fh is None:
+        for path in slot_paths:
+            if path.is_symlink():
+                raise Failure(f"Refusing redirected host build slot lock: {path}")
+            fh = path.open("a")
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_fh = fh
+                acquired_path = path
+                break
+            except BlockingIOError:
+                fh.close()
+        if lock_fh is None:
+            if not announced:
+                print(f"Waiting for one of {max_slots} host Xcode build slots...", file=sys.stderr, flush=True)
+                announced = True
+            if time.monotonic() >= wait_deadline:
+                raise Failure("Timed out waiting for a host Xcode build slot.")
+            time.sleep(0.25)
+
+    try:
+        effective_jobs = jobs
+        if auto_jobs and max_slots >= 2 and effective_jobs == 10:
+            for path in slot_paths:
+                if path == acquired_path or path.is_symlink():
+                    continue
+                try:
+                    probe_fh = path.open("a")
+                except OSError:
+                    continue
+                try:
+                    fcntl.flock(probe_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    effective_jobs = 6
+                    break
+                finally:
+                    probe_fh.close()
+        yield (["-jobs", str(effective_jobs)] if effective_jobs > 0 else [])
+    finally:
+        lock_fh.close()
 MEMORY_METRICS = (
     "residentBytes", "physicalFootprintBytes", "internalBytes", "externalBytes",
     "compressedBytes", "reusableBytes", "mallocInUseBytes", "mallocAllocatedBytes",
@@ -86,6 +199,23 @@ SCENARIOS = {
             ("detail-open", "DetailOpening",
              "Production detail model opens a seeded movie with 250-ms initial metadata and 350-ms cold recommendations while the native Related row scrolls."),
         )
+    },
+    **{
+        f"subtitle-ass-{kind}": {
+            "suite": "ui",
+            "test": f"NativeSubtitlePresentationTests/testPerformanceASS{kind.title()}",
+            "file": "Tests/SubtitlePresentationSupport/NativeSubtitlePresentationTests.swift",
+            "description": f"Render 180 pictures with 256 {kind} ASS drawings into timed 4K subtitle samples, then clear. Excludes video decode and display.",
+            "counters": ["pictures", "drawings", "changes", "rasterPixels", "rasterP95Nanoseconds"],
+        }
+        for kind in ("static", "moving")
+    },
+    "subtitle-ass-long-text": {
+        "suite": "ui", "explicitOnly": True,
+        "test": "NativeSubtitlePresentationTests/testPerformanceASSLongText",
+        "file": "Tests/SubtitlePresentationSupport/NativeSubtitlePresentationTests.swift",
+        "description": "JASSUB long-text.ass, complete 5-second 1080p60 scroll and clear, including cold layout and timed samples.",
+        "counters": ["changes", "rasterPixels", "firstMicroseconds", "rasterP95Microseconds"],
     },
     "disc-java-flush": {
         "suite": "ui",
@@ -317,6 +447,26 @@ SCENARIOS = {
         "description": "One authorized Silo generation logged separately, then measured reload and six-hour guide projection.",
         "counters": ["channels"],
     },
+    "live-tv-channel-scan": {
+        "suite": "core", "platforms": ["iOS"], "target": "FeatureLiveTVCoreTests",
+        "test": "LiveTVChannelScanCoordinatorTests/testPerformanceChannelScanSaves",
+        "file": "Tests/FeatureLiveTVCoreTests/LiveTVChannelScanCoordinatorTests.swift",
+        "description": "Scan 10,000 channels with immediate synthetic results and the real saved-result store; measure the longest main-queue delay.",
+        "counters": ["channels", "hidden", "longestMainDelayMicroseconds"],
+    },
+    "live-tv-large-lineup": {
+        "suite": "core", "target": "FeatureLiveTVCoreTests",
+        "test": "LiveTVLargeLineupPerformanceTests/testPerformanceLargeLineup",
+        "file": "Tests/FeatureLiveTVCoreTests/LiveTVLargeLineupPerformanceTests.swift",
+        "description": "Open a saved server lineup, type a search, fill guide batches and hide a channel with 30 and 41,000 channels; in-process provider, no HTTP or rendering.",
+        "counters": [
+            f"{name}{count}" for count in (30, 41_000) for name in (
+                "openMicroseconds", "openStallMicroseconds", "searchMicroseconds",
+                "searchSlowestKeyMicroseconds", "searchMatches", "programmeScopeMicroseconds",
+                "guideBatchMicroseconds", "guideRepeatMicroseconds", "programmes", "hideChannelMicroseconds",
+            )
+        ],
+    },
     "live-tv-schedule-sync": {
         "suite": "core", "target": "FeatureLiveTVCoreTests",
         "test": "LibraryChannelSyncSizeTests/testPerformanceLibrarySyncPayload",
@@ -352,6 +502,27 @@ SCENARIOS = {
             ("throttled", "ThrottledServer", "One server rate limits the first title batch."),
             ("recovery", "PartialRecovery", "A delayed roster timeout and a late rate limit preserve verified matches."),
         )
+    },
+    "trakt-history-unchanged": {
+        "suite": "network", "target": "TraktServiceTests",
+        "test": "TraktHistorySnapshotTests/testPerformanceUnchangedCompleteHistory",
+        "file": "Tests/TraktServiceTests/TraktHistorySnapshotTests.swift",
+        "description": "Revalidate 100,000 complete Trakt watches in memory with one activity GET and no simulated network delay.",
+        "counters": ["observations", "requests", "refreshMicros"],
+    },
+    "trakt-history-recovery": {
+        "suite": "network", "target": "TraktServiceTests",
+        "test": "TraktHistorySnapshotTests/testPerformanceLargeHistoryRecovery",
+        "file": "Tests/TraktServiceTests/TraktHistorySnapshotTests.swift",
+        "description": "Trakt totals change across 10,070 watches. Recover a pause, then refresh unchanged history with 12 ms per request.",
+        "counters": ["coldRequests", "repeatRequests", "observations", "coldMicros", "repeatMicros"],
+    },
+    "tracker-upcoming-refresh": {
+        "suite": "network", "target": "AppRuntimeTests",
+        "test": "UpcomingFeedTests/testPerformanceTrackerUpcomingRefresh",
+        "file": "Tests/AppRuntimeTests/UpcomingFeedTests.swift",
+        "description": "Tracker Home and Upcoming, repeat visit and one episode update across 10,000 series and 10,000 plays.",
+        "counters": ["catalogPages", "titleBatches", "rosters", "releases"],
     },
     "series-cached-watch-update": {
         "suite": "core", "target": "FeatureHomeCoreTests",
@@ -504,6 +675,15 @@ SCENARIOS = {
         "file": "Tests/ProviderIPTVTests/IPTVPerformanceProbeTests.swift",
         "description": "Fresh local SQLite import of 10,000 generated records per sample.",
         "counters": ["records"],
+    },
+    "catalog-refresh-reads": {
+        "suite": "network", "target": "ProviderIPTVTests",
+        "test": "IPTVPerformanceProbeTests/testPerformanceCatalogRefreshReads",
+        "file": "Tests/ProviderIPTVTests/IPTVPerformanceProbeTests.swift",
+        "description": "50,000-channel import, unchanged refresh and one-percent refresh while channel lookups continue; synthetic in-process HTTP.",
+        "counters": ["channels", "reads", "longestReadMicroseconds", "coldImportMicroseconds", "coldCommitMicroseconds",
+                     "unchangedRefreshMicroseconds", "unchangedCommitMicroseconds",
+                     "changedRefreshMicroseconds", "changedCommitMicroseconds"],
     },
     "catalog-cached-refresh": {
         "suite": "network", "target": "ProviderIPTVTests",
@@ -709,6 +889,13 @@ SCENARIOS = {
         "file": "Tests/HomePresentationSupport/HomeRowArrangementHostedTests.swift",
         "description": "Traverse a 24-row production See All grid down and back; verify both end cards are visible and focusable.",
         "counters": ["scrolls", "titles"],
+    },
+    "library-poster-composition": {
+        "suite": "core", "platforms": ["tvOS"], "explicitOnly": True, "target": "CoreUITests",
+        "test": "NativeLibraryPosterBitmapTests/testPerformanceUncachedLibraryPosters",
+        "file": "Tests/CoreUITests/NativeLibraryPosterBitmapTests.swift",
+        "description": "Compose 60 uncached library posters: a third each unmarked, watched and in progress.",
+        "counters": ["posters", "mainIndicatorRenders", "mainThreadMicroseconds"],
     },
     "cards-lifecycle": {
         "suite": "ui", "test": "CardPerformanceTests/testPerformanceLifecycle",
@@ -1263,6 +1450,14 @@ class Lane:
         if hosted:
             source = project / "xcshareddata/xcschemes" / f"{target}.xcscheme"
             tree = configure_scheme(ET.parse(source))
+            if "subtitle-ass-long-text" in names:
+                fixture = self.root / ".build/ass-online/long-text.ass"
+                if not fixture.is_file() or hashlib.sha256(fixture.read_bytes()).hexdigest() != (
+                    "f571757b034631035f609cf06cb3d19540932447c014df279cd8e7d108931efb"
+                ):
+                    raise Failure("Missing or changed JASSUB long-text.ass; see docs/performance-lab.md.")
+                ET.SubElement(tree.getroot().find("TestAction/EnvironmentVariables"), "EnvironmentVariable",
+                              key="PLOZZ_ASS_LONG_TEXT", value=str(fixture), isEnabled="YES")
             scheme = source.with_name(scheme_name + ".xcscheme")
         else:
             targets = {SCENARIOS[name]["target"] for name in names}
@@ -1288,7 +1483,11 @@ class Lane:
                 "-derivedDataPath", str(self.root / ".build/performance-derived-data" / self.args.platform / folder.name),
                 *package_args, *selectors, *FLAGS,
             ]
-            self.command(folder.name + "-build", [*command, "build-for-testing", "-resultBundlePath", str(folder / "Build.xcresult")], self.args.timeout)
+            with host_build_slot(self.env, deadline=self.deadline) as slot_jobs_args:
+                self.command(folder.name + "-build", [
+                    *command, *shared_build_cache_args(self.env), *slot_jobs_args,
+                    "build-for-testing", "-resultBundlePath", str(folder / "Build.xcresult"),
+                ], self.args.timeout)
             status, _ = self.command(folder.name + "-test", [
                 *command, "test-without-building", "-collect-test-diagnostics", "never",
                 "-resultBundlePath", str(folder / "Test.xcresult"),
@@ -1444,8 +1643,11 @@ class Lane:
         try:
             with scheme.open("xb") as stream:
                 tree.write(stream, encoding="utf-8", xml_declaration=True)
-            self.command("navigation-build", [*command, "build-for-testing",
-                         "-resultBundlePath", str(folder / "Build.xcresult")], self.args.timeout)
+            with host_build_slot(self.env, deadline=self.deadline) as slot_jobs_args:
+                self.command("navigation-build", [
+                    *command, *shared_build_cache_args(self.env), *slot_jobs_args,
+                    "build-for-testing", "-resultBundlePath", str(folder / "Build.xcresult"),
+                ], self.args.timeout)
             app = derived / "Build/Products/Debug-appletvsimulator/PlozzFocusHost.app"
             info = plistlib.loads((app / "Info.plist").read_bytes())
             if info.get("CFBundleIdentifier") != bundle_id or info.get("CFBundleExecutable") != "FocusHost":

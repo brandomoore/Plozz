@@ -10,7 +10,7 @@ public struct ShareScanProgressBar: View {
 
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sweep = false
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(fraction: Double?, height: CGFloat = 6) {
         self.fraction = fraction
@@ -35,18 +35,9 @@ public struct ShareScanProgressBar: View {
                     .frame(width: width * 0.45)
                     .opacity(fraction == nil && reduceMotion ? 0.65 : 0)
 
-                Capsule(style: .continuous)
-                    .fill(sweepGradient)
-                    .frame(width: width * 0.45)
-                    .offset(x: sweep ? width * 0.55 : -width * 0.45)
-                    .opacity(fraction == nil && !reduceMotion ? 1 : 0)
-                    .onAppear {
-                        withAnimation(
-                            .easeInOut(duration: 1.5).repeatForever(autoreverses: true)
-                        ) {
-                            sweep = true
-                        }
-                    }
+                if fraction == nil && !reduceMotion && scenePhase == .active {
+                    IndeterminateSweepCapsule(width: width, gradient: sweepGradient)
+                }
             }
             .clipShape(Capsule(style: .continuous))
         }
@@ -79,6 +70,24 @@ public struct ShareScanProgressBar: View {
             startPoint: .leading,
             endPoint: .trailing
         )
+    }
+}
+
+private struct IndeterminateSweepCapsule: View {
+    let width: CGFloat
+    let gradient: LinearGradient
+    @State private var sweep = false
+
+    var body: some View {
+        Capsule(style: .continuous)
+            .fill(gradient)
+            .frame(width: width * 0.45)
+            .offset(x: sweep ? width * 0.55 : -width * 0.45)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+                    sweep = true
+                }
+            }
     }
 }
 

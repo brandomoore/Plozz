@@ -84,7 +84,11 @@ struct HomeHeroView: View {
     @State private var pausedAt: Date?
     @State private var runEpoch = 0
     @State private var hasActiveTrailerSource = false
-    @State private var activeTrailerDuration: TimeInterval = 0
+    private var activeTrailerDuration: TimeInterval {
+        guard hasActiveTrailerSource, trailerController.isReady,
+              let item = current, trailerController.isShowing(item.id) else { return 0 }
+        return trailerController.duration
+    }
     @State private var pendingTrailerAdvance = false
     @State private var untouchedSlide = HeroUntouchedSlide()
     @State private var trailerPausedAt: Date?
@@ -425,9 +429,9 @@ struct HomeHeroView: View {
             if trailerController.isShowing(item.id), trailerController.isPlaying {
                 trailerController.claimSurface(.home, itemID: item.id)
                 trailerController.setPaused(pausedForRows, surfaceRole: .home)
-                activeTrailerDuration = trailerController.duration
+                hasActiveTrailerSource = true
                 restartDwell()
-                let position = trailerController.player.currentTime().seconds
+                let position = trailerController.currentTime
                 if position.isFinite, trailerController.isPlaying {
                     dwellStart = Date().addingTimeInterval(-(HeroTrailerTimeline.leadIn + position))
                 }
@@ -484,7 +488,6 @@ struct HomeHeroView: View {
                 return
             }
             guard !Task.isCancelled, current?.id == item.id else { return }
-            activeTrailerDuration = trailerController.duration > 0 ? trailerController.duration : source.duration
             restartDwell()
             runEpoch &+= 1
             try? await Task.sleep(for: .seconds(HeroTrailerTimeline.leadIn))
@@ -530,13 +533,13 @@ struct HomeHeroView: View {
             }
             guard pausedAt == nil, !trailerController.isPaused else { return }
             let duration = currentDwellDuration
-            let position = trailerController.player.currentTime().seconds
+            let position = trailerController.currentTime
             let elapsed = showsTrailer && position.isFinite
                 ? HeroTrailerTimeline.leadIn + position
                 : Date().timeIntervalSince(dwellStart)
             let remaining = max(0, duration - elapsed)
             try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !showsTrailer else { return }
             HeroFocusDiagnostics.emit("auto-advance FIRE (from idx=\(index)) | \(hfState())")
             page(to: (index + 1) % items.count, keepButton: selectedButton, forward: true, automatically: true)
         }
@@ -1561,7 +1564,6 @@ struct HomeHeroView: View {
     }
 
     private func resetTrailer(stopPlayer: Bool) {
-        activeTrailerDuration = 0
         hasActiveTrailerSource = false
         pendingTrailerAdvance = false
         trailerPausedAt = nil
@@ -1697,36 +1699,33 @@ struct HomeHeroView: View {
         Capsule()
             .fill(dotTint.opacity(0.28))
             .overlay(alignment: .leading) {
-                activeDotFill(active: active, trackWidth: Self.activeDotWidth, height: Self.dotSize)
+                if active {
+                    let state = activeDotGaugeState
+                    HomeHeroPagingFill(
+                        fraction: state.fraction,
+                        remaining: state.remaining,
+                        trackWidth: Self.activeDotWidth,
+                        height: Self.dotSize,
+                        tint: colorScheme == .light ? .black : .white,
+                        rampKey: "\(index)-\(slideToken)-\(runEpoch)-\(settings.autoAdvance)-\(settings.autoAdvanceSeconds)-\(state.remaining != nil)"
+                    )
+                }
             }
             .frame(width: active ? Self.activeDotWidth : Self.dotSize * scale, height: Self.dotSize * scale)
             .clipShape(Capsule())
             .frame(width: active ? Self.activeDotWidth : Self.dotSize, height: Self.dotSize)
     }
 
-    private func activeDotFill(active: Bool, trackWidth: CGFloat, height: CGFloat) -> some View {
-        TimelineView(.animation(
-            minimumInterval: HeroPagingIndicatorMetrics.fillUpdateInterval(
-                dwellSeconds: Double(settings.autoAdvanceSeconds)
-            ),
-            paused: !active || !settings.autoAdvance || pausedAt != nil
-        )) { timeline in
-            Capsule()
-                .fill(dotTint)
-                .frame(
-                    width: brightFillWidth(active: active, trackWidth: trackWidth, height: height, now: timeline.date),
-                    height: height
-                )
-        }
-    }
-
-    private func brightFillWidth(active: Bool, trackWidth: CGFloat, height: CGFloat, now: Date) -> CGFloat {
-        guard active else { return 0 }
-        guard settings.autoAdvance else { return trackWidth }
+    private var activeDotGaugeState: (fraction: CGFloat, remaining: TimeInterval?) {
+        guard settings.autoAdvance else { return (1, nil) }
         let duration = max(1, Double(settings.autoAdvanceSeconds))
-        let reference = pausedAt ?? now
-        let progress = min(1, max(0, reference.timeIntervalSince(dwellStart) / duration))
-        return height + (trackWidth - height) * progress
+        let effectivePausedAt = pausedAt ?? trailerPausedAt
+            ?? (isFrontmost && scenePhase == .active && !pausedForRows && !trailerController.isFullScreen ? nil : Date())
+        let reference = effectivePausedAt ?? Date()
+        let elapsed = max(0, reference.timeIntervalSince(dwellStart))
+        let fraction = CGFloat(min(1, elapsed / duration))
+        let remaining: TimeInterval? = effectivePausedAt == nil ? max(0, duration - elapsed) : nil
+        return (fraction, remaining)
     }
 
     private enum HeroButton: Hashable {
@@ -1797,6 +1796,45 @@ struct HeroScheduleBadge: View {
             .overlay { shape.stroke(Color.primary.opacity(0.16), lineWidth: textScale) }
             .contentTransition(.opacity)
             .accessibilityLabel(text)
+    }
+}
+
+private struct HomeHeroPagingFill: UIViewRepresentable {
+    let fraction: CGFloat
+    let remaining: TimeInterval?
+    let trackWidth: CGFloat
+    let height: CGFloat
+    let tint: UIColor
+    let rampKey: String
+
+    final class Coordinator {
+        let fill = CALayer()
+        var lastKey: String?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.layer.addSublayer(context.coordinator.fill)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        let fill = context.coordinator.fill
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.backgroundColor = tint.cgColor
+        HeroPagingGauge.prepare(fill, height: height, midY: height / 2)
+        CATransaction.commit()
+        guard context.coordinator.lastKey != rampKey else { return }
+        context.coordinator.lastKey = rampKey
+        if let remaining {
+            HeroPagingGauge.animate(fill, from: fraction, remaining: remaining, trackWidth: trackWidth, height: height)
+        } else {
+            HeroPagingGauge.setStatic(fill, fraction: fraction, trackWidth: trackWidth, height: height)
+        }
     }
 }
 #endif

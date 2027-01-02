@@ -162,6 +162,26 @@ final class PipelineShareResolverTests: XCTestCase {
         XCTAssertEqual(record.provenance[.providerID("Tvdb")]?.source, .tvdb)
     }
 
+    func testCrewIsSavedWithTheCast() async {
+        func person(_ name: String, _ kind: String) -> MediaPerson { MediaPerson(id: name, name: name, kind: kind) }
+        let writers = (1...12).map { person("Writer \($0)", "Writer") }
+        let tmdb = FakePipelineProvider(
+            id: .tmdb,
+            capabilities: [.canonicalText, .cast],
+            output: MetadataEnrichment(
+                cast: SourcedValue(value: [person("Alex", "Actor")], source: .tmdb),
+                directors: SourcedValue(value: [person("Sam", "Director")], source: .tmdb),
+                writers: SourcedValue(value: writers, source: .tmdb)
+            )
+        )
+        let resolver = PipelineShareResolver(pipeline: .init(providers: [tmdb], config: flatConfig([.tmdb])))
+
+        let record = await resolver.resolve(request())
+
+        XCTAssertEqual(record.cast.map(\.name), ["Alex", "Sam"] + writers.prefix(10).map(\.name))
+        XCTAssertEqual(record.provenance[.cast]?.source, .tmdb)
+    }
+
     func testKnownIDsAreSeededAsPresentAndThreadedIntoTheQuery() async {
         let tvdb = FakePipelineProvider(
             id: .tvdb,

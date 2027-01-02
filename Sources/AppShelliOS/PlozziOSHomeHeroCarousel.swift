@@ -25,6 +25,7 @@ struct PlozziOSHomeHeroCarousel: View {
     @State private var dwellStart = Date()
     /// The gauge and countdown share dwellStart. Exclude trailer time even across task restarts.
     @State private var dwellTrailerSeconds = 0.0
+    @State private var trailerDwellPauseStart: Date?
     @State private var pointerActivity = HeroPointerActivity()
     /// Selection and the dwell clock can update on different passes.
     @State private var dwellItemID: String?
@@ -64,6 +65,28 @@ struct PlozziOSHomeHeroCarousel: View {
     let pullModel: PlozziOSHomeHeroPullModel
 
     @State private var schedules = HeroScheduleLines()
+    @State private var detailOpenTrigger = 0
+    @State private var unresolvedPlayTargetIDs: Set<String> = []
+
+    private var isTrailerShowingSelected: Bool {
+        selectedItemID.map { trailerController.isShowing($0) } ?? false
+    }
+
+    private var isTrackingTrailerDwellPause: Bool {
+        autoAdvance && isActive && !pointerActivity.isPaused && isTrailerShowingSelected
+    }
+
+    private var isAutoAdvancePaused: Bool {
+        pointerActivity.isPaused || isTrailerShowingSelected
+    }
+
+    private func resetDwell(for itemID: String?, at now: Date = .now) {
+        dwellStart = now
+        dwellItemID = itemID
+        dwellTrailerSeconds = 0
+        trailerDwellPauseStart = nil
+        pointerActivity.resetSlide(at: now)
+    }
 
     var body: some View {
         let style: HeroArtworkStyle = horizontalSizeClass == .compact
@@ -151,9 +174,15 @@ struct PlozziOSHomeHeroCarousel: View {
                         isSelected: isActive
                     )
 
-                    if let provider = provider(for: currentItem) {
-                        PlozziOSHomeHeroArtworkLink(item: currentItem, provider: provider, zoomSource: zoomSource)
-                            .disabled(!isFrontmost || swipeTarget != nil)
+                    let detailProvider = provider(for: currentItem)
+                    if let detailProvider {
+                        PlozziOSHomeHeroArtworkLink(
+                            item: currentItem,
+                            provider: detailProvider,
+                            zoomSource: zoomSource,
+                            openTrigger: detailOpenTrigger
+                        )
+                        .disabled(!isFrontmost || swipeTarget != nil)
                     }
 
                     let rootItem = rootItem(for: currentItem)
@@ -176,6 +205,9 @@ struct PlozziOSHomeHeroCarousel: View {
                         ),
                         style: style,
                         onPlay: onPlay,
+                        onOpenDetails: shouldOfferMoreInfoFallback(for: currentItem, playItem: playItem, detailProvider: detailProvider)
+                            ? { detailOpenTrigger &+= 1 }
+                            : nil,
                         movieUnavailable: unavailableMovie != nil && preparation.heroInventoryTarget(for: playItem)?.id == unavailableMovie,
                         heroRequest: heroRequest(for: currentItem),
                         scheduleLine: scheduleLine,
@@ -311,74 +343,68 @@ struct PlozziOSHomeHeroCarousel: View {
                 )
             }
             guard selectedItemID == nil || !itemIDs.contains(selectedItemID ?? "") else {
+                if oldIDs.count <= 1 && itemIDs.count > 1 {
+                    resetDwell(for: selectedItemID)
+                }
                 return
             }
             if let identity = seatedHeroIdentity,
                let current = items.first(where: { Self.heroSeatIdentity($0) == identity }) {
                 selectedItemID = current.id
-                dwellStart = .now
-                dwellTrailerSeconds = 0
-                dwellItemID = current.id
+                resetDwell(for: current.id)
                 return
             }
             // Live merges preserve slots. If the title is gone, keep its position instead.
             let slot = oldIDs.firstIndex(of: selectedItemID ?? "") ?? 0
             let seated = itemIDs.indices.contains(slot) ? itemIDs[slot] : itemIDs.first
             selectedItemID = seated
-            dwellStart = .now
-            dwellTrailerSeconds = 0
-            dwellItemID = seated
+            resetDwell(for: seated)
+        }
+        .onChange(of: isTrackingTrailerDwellPause) { _, pausing in
+            if pausing {
+                if trailerDwellPauseStart == nil { trailerDwellPauseStart = .now }
+            } else if let started = trailerDwellPauseStart {
+                dwellTrailerSeconds += max(0, Date().timeIntervalSince(started))
+                trailerDwellPauseStart = nil
+            }
         }
         .task(
             id: PlozziOSHeroTimerID(
                 itemIDs: items.map(\.id),
+                selectedItemID: selectedItemID,
                 autoAdvance: autoAdvance && isActive,
-                seconds: autoAdvanceSeconds
+                seconds: autoAdvanceSeconds,
+                paused: isAutoAdvancePaused
             )
         ) {
-            guard autoAdvance, isActive, items.count > 1 else { return }
-            var countdownItemID = selectedItemID
-            while !Task.isCancelled {
+            let expectedItemID = selectedItemID
+            guard autoAdvance, isActive, items.count > 1, !isAutoAdvancePaused, !transitionInProgress else { return }
+            let elapsed = dwellItemID == expectedItemID
+                ? max(0, Date().timeIntervalSince(dwellStart) - dwellTrailerSeconds)
+                : 0
+            let remaining = max(0, Double(autoAdvanceSeconds) - elapsed)
+            if remaining > 0 {
                 do {
-                    try await Task.sleep(for: .seconds(1))
+                    try await Task.sleep(for: .seconds(remaining))
                 } catch {
                     return
                 }
-                guard !Task.isCancelled else { return }
-                // Pointer time is removed on resume. Do not also count overlapping
-                // trailer time here, or the same pause would be subtracted twice.
-                if pointerActivity.isPaused { continue }
-                if countdownItemID != selectedItemID {
-                    countdownItemID = selectedItemID
-                    dwellTrailerSeconds = 0
-                }
-                if let selectedItemID,
-                   trailerController.isShowing(selectedItemID) {
-                    dwellTrailerSeconds += 1
-                    continue
-                }
-                let elapsed = Date().timeIntervalSince(dwellStart)
-                    - dwellTrailerSeconds
-                if elapsed >= Double(autoAdvanceSeconds) {
-                    page(forward: true, automatically: true)
-                    countdownItemID = selectedItemID
-                    dwellTrailerSeconds = 0
-                }
             }
+            guard !Task.isCancelled, !isAutoAdvancePaused, !transitionInProgress,
+                  selectedItemID == expectedItemID else { return }
+            page(forward: true, automatically: true)
         }
         .onChange(of: isActive) { _, active in
             pointerActivity.reset()
             if active {
-                dwellStart = .now
-                dwellTrailerSeconds = 0
+                resetDwell(for: selectedItemID)
             }
             installTrailerEndHandler()
         }
         .onChange(of: selectedItemID, initial: true) {
-            dwellStart = .now
-            pointerActivity.resetSlide(at: dwellStart)
-            dwellTrailerSeconds = 0
-            dwellItemID = selectedItemID
+            if dwellItemID != selectedItemID {
+                resetDwell(for: selectedItemID)
+            }
             installTrailerEndHandler()
         }
         .onChange(of: autoAdvance) { _, enabled in
@@ -386,7 +412,7 @@ struct PlozziOSHomeHeroCarousel: View {
         }
         // Both slides a swipe involves are on screen at once, so both
         // are off-limits to a curation folding new media in.
-        .onChange(of: PlozziOSHeroPinnedIDs(selectedItemID, swipeTarget?.id), initial: true) { _, pinned in
+        .onChange(of: PlozziOSHeroPinnedIDs(selectedItemID ?? items.first?.id, swipeTarget?.id), initial: true) { _, pinned in
             onPinnedItemsChanged(pinned.ids)
         }
         .task(id: currentItem.map { resolutionKey(for: $0) }) {
@@ -435,6 +461,9 @@ struct PlozziOSHomeHeroCarousel: View {
         }
         .task(id: heroSeasonRefreshKey) {
             await refreshVisibleHeroSeasonRequests()
+        }
+        .task(id: "\(items.map(\.id).joined(separator: "|"))#\(appModel.seerService.hasRequestDestination)#\(scenePhase == .active)") {
+            await warmUpcomingHeroSeasonRequests()
         }
         .task(id: items.map(\.id).joined(separator: "|")) {
             await schedules.loadCached(items)
@@ -523,6 +552,25 @@ struct PlozziOSHomeHeroCarousel: View {
         }
     }
 
+    private func warmUpcomingHeroSeasonRequests() async {
+        guard scenePhase == .active,
+              appModel.seerService.hasRequestDestination,
+              let onRefreshSeasonRequests else { return }
+        for item in items {
+            guard !Task.isCancelled else { return }
+            guard item.id != currentItem?.id,
+                  item.kind == .series,
+                  seasonRequestState(item)?.availability == nil,
+                  !seasonRefreshFailed(item),
+                  TitleClassifier.isDiscoveryRouting(
+                      item,
+                      identitySources: appModel.identityIndex.identitySourcesProvider(item)
+                  ),
+                  appModel.seerService.hasRequestIdentity(for: item) else { continue }
+            _ = await onRefreshSeasonRequests(item)
+        }
+    }
+
     private var currentItem: MediaItem? {
         guard let selectedItemID else { return items.first }
         return items.first { $0.id == selectedItemID } ?? items.first
@@ -554,7 +602,7 @@ struct PlozziOSHomeHeroCarousel: View {
     }
 
     private func rootItem(for item: MediaItem) -> MediaItem {
-        rootItems[item.id]?.value(for: resolutionKey(for: item)) ?? item
+        rootItems[item.id]?.retainedValue(for: resolutionKey(for: item)) ?? item
     }
 
     private func resolutionKey(for item: MediaItem) -> HeroPlaybackResolutionKey {
@@ -605,9 +653,24 @@ struct PlozziOSHomeHeroCarousel: View {
         )
     }
 
+    private func shouldOfferMoreInfoFallback(
+        for item: MediaItem,
+        playItem: MediaItem,
+        detailProvider: (any MediaProvider)?
+    ) -> Bool {
+        guard detailProvider != nil else { return false }
+        if item.kind == .series,
+           playItem.kind == .series,
+           (item.discoverySources.isEmpty || item.locallyValidatedPlayableSource),
+           !unresolvedPlayTargetIDs.contains(item.id) {
+            return false
+        }
+        return true
+    }
+
     private func playTarget(for item: MediaItem) -> MediaItem? {
         guard item.discoverySources.isEmpty || item.locallyValidatedPlayableSource else { return nil }
-        if let resolved = playTargets[item.id]?.value(for: resolutionKey(for: item)) {
+        if let resolved = playTargets[item.id]?.retainedValue(for: resolutionKey(for: item)) {
             return resolved
         }
         switch item.kind {
@@ -708,10 +771,17 @@ struct PlozziOSHomeHeroCarousel: View {
         guard playTargets[item.id]?.value(for: key) == nil else { return }
         let selected = bestLibraryItem(for: item)
         guard selected.discoverySources.isEmpty || selected.locallyValidatedPlayableSource else { return }
-        guard let provider = provider(for: selected) else { return }
+        guard let provider = provider(for: selected) else {
+            unresolvedPlayTargetIDs.insert(item.id)
+            return
+        }
         guard let projected = await HeroDiscoveryPlaybackTarget.resolve(
             original: item, selected: selected, provider: provider
-        ), !Task.isCancelled else { return }
+        ), !Task.isCancelled else {
+            if !Task.isCancelled { unresolvedPlayTargetIDs.insert(item.id) }
+            return
+        }
+        unresolvedPlayTargetIDs.remove(item.id)
         playTargets[item.id] = HeroResolutionCacheEntry(key: key, item: projected)
     }
 
@@ -818,6 +888,7 @@ struct PlozziOSHomeHeroCarousel: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 selectedItemID = target.id
+                resetDwell(for: target.id)
                 untouchedSlide.arrive(at: target.id, automatically: automatically)
                 dragOffset = 0
                 swipeTarget = nil
@@ -1190,8 +1261,10 @@ private struct PlozziOSHeroPinnedIDs: Equatable {
 private struct PlozziOSHeroTimerID: Equatable {
     /// Paging captures the lineup. Restart when it changes, but preserve elapsed dwell time.
     let itemIDs: [String]
+    let selectedItemID: String?
     let autoAdvance: Bool
     let seconds: Int
+    let paused: Bool
 }
 
 @MainActor

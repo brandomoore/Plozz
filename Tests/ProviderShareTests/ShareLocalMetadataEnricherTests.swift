@@ -418,7 +418,7 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         XCTAssertEqual(fileSystem.readCount, 1, "an unchanged terminal fingerprint must not be reread")
     }
 
-    func testWeakFingerprintReadsAtMostOncePerSuccessfulScan() async throws {
+    func testWeakFingerprintIsReadAgainOnlyByAFullScan() async throws {
         let store = ShareCatalogStore(accountKey: "weak-fingerprint", directory: tempDir())
         let modifiedAt = Date(timeIntervalSince1970: 1_700_000_000)
         let weakNFO = try RemoteFileEntry(
@@ -446,11 +446,25 @@ final class ShareLocalMetadataEnricherTests: XCTestCase {
         )
         XCTAssertEqual(fileSystem.readCount, 1)
 
+        var withPoster = tree
+        withPoster["Movies/Arrival (2016)"]?.append(file("poster.jpg"))
+        await makeScanner(store: store, tree: withPoster).scan(deep: false)
+        _ = await localEnricher.resolvePendingSlice(maxItems: 10, maxDuration: .seconds(5))
+        XCTAssertEqual(fileSystem.readCount, 1, "A quick scan must not reread every unchanged file")
+
         await makeScanner(store: store, tree: tree).scan()
         _ = await localEnricher.resolveOne(
             itemID: "f:Movies/Arrival (2016)/Arrival (2016).mkv"
         )
         XCTAssertEqual(fileSystem.readCount, 2)
+
+        withPoster["Movies/Arrival (2016)"]?[1] = try RemoteFileEntry(
+            relativePath: "Arrival (2016).nfo", kind: .file, size: 100,
+            modifiedAt: modifiedAt.addingTimeInterval(60)
+        )
+        await makeScanner(store: store, tree: withPoster).scan(deep: false)
+        _ = await localEnricher.resolvePendingSlice(maxItems: 10, maxDuration: .seconds(5))
+        XCTAssertEqual(fileSystem.readCount, 3, "An edited file is still read right away")
     }
 
     func testChangedMalformedAndEmptySidecarsRemoveStaleValues() async throws {

@@ -381,6 +381,13 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
         var failureEvidence: NetworkFilePlaybackEvidence?
         var deliveredBytes = false
         var prefix: NetworkFilePlaybackEvidence.Prefix?
+        var matroskaPicture: MatroskaPicture?
+
+        mutating func recordPrefix(_ data: Data) {
+            guard prefix == nil else { return }
+            prefix = .init(bytes: data)
+            if prefix == .ebml { matroskaPicture = MatroskaPicture(prefix: data) }
+        }
         var pipelineWindowEnd: Int64 = -1
         var pipelineWindowSize = 0
 
@@ -413,6 +420,8 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
     private let pipelineOwner = UUID()
     private let readerState = OSAllocatedUnfairLock(initialState: ReaderState())
     private let avseekSize: Int32 = 65_536
+
+    package var matroskaPicture: MatroskaPicture? { readerState.withLock { $0.matroskaPicture } }
 
     package var playbackEvidence: NetworkFilePlaybackEvidence {
         readerState.withLock { state in
@@ -624,7 +633,7 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                     }
                     state.position += Int64(count)
                     state.deliveredBytes = true
-                    if start == 0, state.prefix == nil { state.prefix = .init(bytes: data) }
+                    if start == 0 { state.recordPrefix(data) }
                     state.pipelineWindowEnd = start + Int64(data.count)
                     state.pipelineWindowSize = data.count
                     return Int32(count)
@@ -716,7 +725,7 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                 }
                 state.position = offset + Int64(readCount)
                 state.deliveredBytes = true
-                if operation.offset == 0, state.prefix == nil { state.prefix = .init(bytes: data) }
+                if operation.offset == 0 { state.recordPrefix(data) }
                 state.failureEvidence = nil
                 return Int32(readCount)
             }

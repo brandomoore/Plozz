@@ -83,6 +83,7 @@ final class MacMetadataRuntime {
     let artworkMemory: MacArtworkMemory
     let artwork: ArtworkRouter
     let details: DetailMetadataResolver
+    let schedules: SeriesScheduleResolver
     let shareComposition: ShareMetadataComposition
     let providerRuntime: MetadataProviderRuntime
     let providerConfig: @Sendable () -> MetadataProviderConfig
@@ -92,7 +93,7 @@ final class MacMetadataRuntime {
     private let validator: @Sendable (String) async -> TMDBKeyValidationResult
     private let diskCache: MetadataDiskCache
     private let initialBudget: Task<Void, Never>
-    private(set) var credentialRevision = 0
+    private(set) var lookupRevision = 0
     weak var catalog: ShareCatalogCoordinator?
 
     static func live(defaults: UserDefaults = .standard) -> MacMetadataRuntime {
@@ -105,9 +106,11 @@ final class MacMetadataRuntime {
          diskCache: MetadataDiskCache = MetadataDiskCache(directory: nil),
          baseline: MetadataEnrichmentConfig = .resolved(),
          providerBaseline: MetadataProviderConfig = .init(tmdb: .disabled),
+         schedules: SeriesScheduleResolver = .shared,
          acceptsOnlineLookups: Bool = false,
          validator: @escaping @Sendable (String) async -> TMDBKeyValidationResult = { _ in .unreachable }) {
         self.acceptsOnlineLookups = acceptsOnlineLookups
+        self.schedules = schedules
         let store = MetadataProviderSettingsStore(defaults: defaults)
         let keys = TMDBUserKeyStore(secureStore: secureStore)
         let runtime = MetadataProviderRuntime.makeDefault()
@@ -214,7 +217,7 @@ final class MacMetadataRuntime {
         guard editor.storageErrorMessage == nil else { return }
         await artwork.reconfigure(artworkConfig())
         ratingServices.removeAll()
-        credentialRevision += 1
+        lookupRevision += 1
     }
 
     func applyCacheBudgets(_ settings: CacheBudgetSettings) async {
@@ -232,6 +235,7 @@ final class MacMetadataRuntime {
         await artwork.clearMemoryCache()
         await providerRuntime.resultCache.clear()
         await diskCache.clear()
+        lookupRevision += 1
     }
 
     func diagnosticsSnapshot() async -> MetadataEnrichmentDiagnosticsSnapshot {
@@ -516,7 +520,7 @@ private struct MacMetadataDiagnostics: View {
             snapshot = updated
             request = nil
         }
-        .onChange(of: runtime.credentialRevision) { if request == nil { request = .refresh } }
+        .onChange(of: runtime.lookupRevision) { if request == nil { request = .refresh } }
         MacSettingsSection(title: "Cache", systemImage: "internaldrive") {
             limitPicker("Artwork limit", key: \.artworkCacheBytes, options: [16, 32, 64, 128, 256])
                 .macSetting("artwork-cache-budget")

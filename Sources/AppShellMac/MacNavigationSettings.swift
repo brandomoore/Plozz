@@ -36,8 +36,6 @@ struct MacNavigationPlan {
             case .verbatim(let title): Text(verbatim: title)
             }
         }
-        var showsHeader: Bool { id == NavigationLibraryLayout.liveTVKey && rows.count > 1 }
-        var tableRowCount: Int { rows.count + (showsHeader ? 1 : 0) }
     }
 
     let navigation: NavigationStyleSettingsModel
@@ -78,8 +76,7 @@ struct MacNavigationPlan {
             }
             let live = library.liveTVAccounts
             add(Key.liveTVKey, .localized("Live TV"), "antenna.radiowaves.left.and.right", live.map { owner in
-                Row(id: .live(owner.account.id), title: live.count > 1
-                    ? Text(verbatim: owner.sourceLabel) : nil)
+                Row(id: .live(owner.account.id), source: live.count > 1 ? owner.sourceLabel : nil)
             })
         }
         let showLibrarySource = Set(entries.map(\.accountID)).count > 1

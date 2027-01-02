@@ -168,18 +168,12 @@ public enum DetailPlaybackSelection {
         if let versionOverride, let selected = matchingVersion(versionOverride, in: versions, for: item) {
             return selected.id
         }
-        if item.explicitVersionSelection || (item.kind != .episode && mode != .serverOrder) {
-            let owned = item.explicitVersionSelection ? versions.filter {
-                ($0.sourceAccountID == nil || $0.sourceAccountID == item.sourceAccountID)
-                    && ($0.sourceItemID == nil || $0.sourceItemID == item.id)
-            } : versions
-            if let selectedID = item.selectedVersionID,
-               let selected = matchingVersion(selectedID, in: owned, for: item) {
-                return selected.id
-            }
-            if item.explicitVersionSelection, item.selectedVersionID == nil {
-                return owned.first { !$0.isExternalSource }?.id
-            }
+        if item.explicitVersionSelection {
+            return explicitVersion(for: item, in: versions)?.id
+        }
+        if item.kind != .episode, mode != .serverOrder, let selectedID = item.selectedVersionID,
+           let selected = matchingVersion(selectedID, in: versions, for: item) {
+            return selected.id
         }
         var candidates: [MediaVersion]
         if let opening = item.editionOpeningSource {
@@ -335,6 +329,15 @@ public enum DetailPlaybackSelection {
         let title = item.seriesID ?? item.id
         guard let account = item.sourceAccountID else { return title }
         return "account:\(Data(account.utf8).base64EncodedString()):\(Data(title.utf8).base64EncodedString())"
+    }
+
+    static func explicitVersion(for item: MediaItem, in versions: [MediaVersion]) -> MediaVersion? {
+        let owned = versions.filter {
+            ($0.sourceAccountID == nil || $0.sourceAccountID == item.sourceAccountID)
+                && ($0.sourceItemID == nil || $0.sourceItemID == item.id)
+        }
+        guard let id = item.selectedVersionID else { return owned.first { !$0.isExternalSource } }
+        return matchingVersion(id, in: owned, for: item)
     }
 
     private static func matchingVersion(

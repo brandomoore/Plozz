@@ -141,6 +141,7 @@ public struct PlexClient: Sendable {
     private final class Routing: Sendable {
         let resolver: Mutex<PlexConnectionResolver>
         let personalVideoSections = Mutex<[String: Bool]?>(nil)
+        let remotePlayback = Mutex<RemotePlayback?>(nil)
         init(_ resolver: PlexConnectionResolver) { self.resolver = Mutex(resolver) }
     }
     private let routing: Routing
@@ -550,13 +551,14 @@ public struct PlexClient: Sendable {
         ).MediaContainer.Metadata ?? []
     }
 
-    func metadata(ratingKey: String, includeChapters: Bool = false) async throws -> PlexMetadata {
+    func metadata(ratingKey: String, includeChapters: Bool = false, checkFiles: Bool = false) async throws -> PlexMetadata {
         let endpoint = Endpoint(
             path: "/library/metadata/\(ratingKey)",
             queryItems: [
                 URLQueryItem(name: "includeGuids", value: "1"),
                 URLQueryItem(name: "includePreferences", value: "1")
-            ] + (includeChapters ? [URLQueryItem(name: "includeChapters", value: "1")] : []),
+            ] + (includeChapters ? [URLQueryItem(name: "includeChapters", value: "1")] : [])
+              + (checkFiles ? [URLQueryItem(name: "checkFiles", value: "1")] : []),
             headers: headers,
             allowsRequestCoalescing: false
         )
@@ -1303,7 +1305,47 @@ public struct PlexClient: Sendable {
             path: "/:/timeline", queryItems: query, headers: requestHeaders,
             allowsRequestCoalescing: false
         )
-        _ = try await send(endpoint, watchWrite: true)
+        let (data, _) = try await send(endpoint, watchWrite: true)
+        guard state != "stopped", PlexRemoteMessage.endsPlayback(data),
+              let remote = routing.remotePlayback.withLock({ $0 }), remote.sessionID == playSessionID else { return }
+        _ = await remote.perform(.stop)
+    }
+
+    func setRemotePlayback(_ playback: RemotePlayback) {
+        routing.remotePlayback.withLock { $0 = playback }
+    }
+
+    func clearRemotePlayback(sessionID: String?) {
+        routing.remotePlayback.withLock { if $0?.sessionID == sessionID { $0 = nil } }
+    }
+
+    func nextRemoteCommands(after commandID: Int) async throws -> [PlexRemoteMessage.Command] {
+        var requestHeaders = headers
+        requestHeaders["X-Plex-Provides"] = "player"
+        var endpoint = Endpoint(
+            path: "/player/proxy/poll",
+            queryItems: [
+                URLQueryItem(name: "wait", value: "1"),
+                URLQueryItem(name: "deviceClass", value: PlexRemoteMessage.deviceClass),
+                URLQueryItem(name: "protocolVersion", value: "3"),
+                URLQueryItem(name: "protocolCapabilities", value: "playback"),
+                URLQueryItem(name: "commandID", value: String(commandID))
+            ],
+            headers: requestHeaders
+        )
+        endpoint.usesPlaybackTimeout = true
+        return try PlexRemoteMessage.commands(in: try await send(endpoint).0)
+    }
+
+    func answerRemoteCommand(_ commandID: Int, succeeded: Bool) async throws {
+        var requestHeaders = headers
+        requestHeaders["Content-Type"] = "text/xml"
+        _ = try await send(Endpoint(
+            method: .post, path: "/player/proxy/response",
+            queryItems: [URLQueryItem(name: "commandID", value: String(commandID))],
+            headers: requestHeaders,
+            body: Data("<Response code=\"\(succeeded ? 200 : 500)\" status=\"\(succeeded ? "OK" : "Failed")\"/>".utf8)
+        ))
     }
 
     /// A stopped timeline report ends the active playback session. The progress endpoint

@@ -77,15 +77,15 @@ final class MacHeroPlaybackTests: XCTestCase {
     }
 
     func testMutedHomeTrailerTransfersToDetailAndReleasesWithoutWatchReports() async throws {
-        let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
+        let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-software", withExtension: "mkv")))
         let listener = try LoopbackHTTPServer { request in
             let path = request.target.prefix { $0 != "?" }
             if path.hasSuffix("/LocalTrailers") { return .json(#"[{"Id":"clip","Name":"Clip","Type":"Trailer"}]"#) }
             if path.hasSuffix("/PlaybackInfo") {
-                return .json(#"{"MediaSources":[{"Id":"cut","Container":"mp4","SupportsDirectPlay":true}]}"#)
+                return .json(#"{"MediaSources":[{"Id":"cut","Container":"mkv","SupportsDirectPlay":true}]}"#)
             }
-            if path.hasSuffix("/stream.mp4") {
-                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "trailer")
+            if path.hasSuffix("/stream.mkv") {
+                return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/x-matroska", etag: "trailer")
             }
             if path.hasSuffix("/clip") { return .json(#"{"Id":"clip","Name":"Clip","Type":"Trailer"}"#) }
             return .json(#"{"Items":[{"Id":"film","Name":"Film","Type":"Movie","LocalTrailerCount":1}]}"#)
@@ -113,28 +113,24 @@ final class MacHeroPlaybackTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         defer { window.close() }
-        func layer(in view: NSView) -> AVPlayerLayer? {
-            if let video = view.layer as? AVPlayerLayer { return video }
-            for child in view.subviews {
-                if let video = layer(in: child) { return video }
-            }
-            return nil
-        }
         let deadline = ContinuousClock.now + .seconds(10)
-        while layer(in: host)?.isReadyForDisplay != true && ContinuousClock.now < deadline {
+        while !(ambient.trailer.player?.surface.window === window && ambient.trailer.currentTime > 0.1),
+              ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertTrue(layer(in: host)?.isReadyForDisplay == true)
-        let loaded = try XCTUnwrap(ambient.trailer.player.currentItem)
-        XCTAssertTrue(ambient.trailer.player.isMuted)
+        let loaded = try XCTUnwrap(ambient.trailer.player)
+        XCTAssertTrue(loaded.surface.window === window && loaded.hasFrame)
+        XCTAssertEqual(loaded.volume, 0)
+        XCTAssertNil(loaded.nativePlayer)
+        XCTAssertTrue(ambient.trailer.isMuted)
         XCTAssertTrue(ambient.trailer.showsVideo(on: .home, itemID: item.stablePresentationID))
         await ambient.play(item, role: .detail, surface: detail, in: session)
         window.contentView = nil
         await Task.yield()
-        XCTAssertTrue(ambient.trailer.player.currentItem === loaded)
+        XCTAssertTrue(ambient.trailer.player === loaded)
         XCTAssertTrue(ambient.trailer.showsVideo(on: .detail, itemID: item.stablePresentationID))
         ambient.release(detail)
-        XCTAssertNil(ambient.trailer.player.currentItem)
+        XCTAssertNil(ambient.trailer.player)
         let requests = await listener.requests
         XCTAssertEqual(requests.filter { $0.target.contains("/PlaybackInfo") }.count, 1)
         XCTAssertFalse(requests.contains { $0.target.contains("/Sessions/Playing") })
@@ -195,7 +191,7 @@ final class MacHeroPlaybackTests: XCTestCase {
         XCTAssertEqual(theme.currentPlaybackID, item.stablePresentationID)
         XCTAssertGreaterThan(theme.player.currentTime().seconds, 0)
         XCTAssertTrue(theme.player.isMuted)
-        XCTAssertNil(session.ambient.trailer.player.currentItem)
+        XCTAssertNil(session.ambient.trailer.player)
         let toolbar = try XCTUnwrap(window.toolbar)
         while toolbar.visibleItems?.contains(where: { $0.label.contains("theme music") }) != true,
               ContinuousClock.now < deadline {

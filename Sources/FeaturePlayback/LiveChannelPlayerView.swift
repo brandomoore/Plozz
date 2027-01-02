@@ -164,6 +164,7 @@ public struct LiveChannelPlayerView: View {
     @State private var touchBackgroundTapRevision = 0
     @State private var liveSubtitleViewport = VideoSubtitleViewport()
     @State private var tracksArePresented = false
+    @State private var routePickerPresented = false
     @State private var autoHideRevision = 0
     @State private var hudInactivity = PlaybackControlsInactivity()
     @State private var focusRevision = 0
@@ -440,7 +441,8 @@ public struct LiveChannelPlayerView: View {
                         engine: model.engine, zoom: zoom,
                         aspectRatio: model.videoAspectRatio,
                         subtitleViewport: liveSubtitleViewport,
-                        needsPictureSubtitles: model.selectedSubtitleID != nil && model.subtitles.style.positionReference == .picture,
+                        needsPictureSubtitles: !isCornerPreview && model.selectedSubtitleID != nil
+                            && model.subtitles.style.positionReference == .picture,
                         reflectionHeight: showsReflection ? previewReflectionHeight : 0,
                         topReflectionHeight: showsReflection ? previewTopReflectionHeight : 0,
                         leadingReflectionWidth: showsReflection ? previewLeadingReflectionWidth : 0,
@@ -463,7 +465,7 @@ public struct LiveChannelPlayerView: View {
 
                     if isMultiview, showsRadio { radioSurface }
 
-                    if sourceMatches, model.networkBlock == nil, !model.continuesExternally {
+                    if !isCornerPreview, sourceMatches, model.networkBlock == nil, !model.continuesExternally {
                         LiveChannelSubtitleSurface(model: model, viewport: liveSubtitleViewport, zoom: zoom)
                             .allowsHitTesting(false)
                     }
@@ -692,6 +694,10 @@ public struct LiveChannelPlayerView: View {
         .animation(isMultiview && !reduceMotion ? MultiviewMotion.animation : nil, value: model == nil)
         #if os(iOS)
         .observePlayerTabletop($tabletop)
+        .onPreferenceChange(PlayerRoutePickerPresented.self) { presented in
+            routePickerPresented = presented
+            if !presented { noteControlNavigation() }
+        }
         .onPreferenceChange(PlayerTabletopLevelActive.self) { active in
             touchGestures.isAdjustingTabletopLevel = active
             if !active { noteControlNavigation() }
@@ -1345,7 +1351,7 @@ public struct LiveChannelPlayerView: View {
     }
 
     private var allowsAutoHide: Bool {
-        guard !autoHideVoiceOver, !switchControl, !tracksArePresented, !guidePresented,
+        guard !autoHideVoiceOver, !switchControl, !tracksArePresented, !routePickerPresented, !guidePresented,
               !touchScrubbing, !touchGestures.isActive, !diagnosticsEnabled,
               let phase = model?.phase, phase == .playing || phase == .paused else { return false }
         let mode = playbackSettingsModel?.settings.controlsAutoHide ?? displayTransitionSettings().controlsAutoHide
@@ -1919,8 +1925,8 @@ private final class LiveChannelPlayerPlaybackState {
     var phase: LiveChannelPlaybackPhase = .loading
     var output: Output = .none
     var videoAspectRatio: Double?
-    var seekableWindow: LiveSeekableWindow?
-    var seekablePicturePosition: TimeInterval = 0
+    @ObservationIgnored private var latestWindow: (range: LiveSeekableWindow?, picture: TimeInterval) = (nil, 0)
+    private var publishedWindow: (range: LiveSeekableWindow?, picture: TimeInterval) = (nil, 0)
     var isAtLiveEdge = true
     var behindLiveSeconds: TimeInterval = 0
     var localRewind = false
@@ -1934,6 +1940,30 @@ private final class LiveChannelPlayerPlaybackState {
     var isLoading = false
     var userPaused = false
     var isRecoveringProgramme = false
+
+    var seekableWindow: LiveSeekableWindow? {
+        _ = publishedWindow
+        return latestWindow.range
+    }
+
+    var seekablePicturePosition: TimeInterval {
+        _ = publishedWindow
+        return latestWindow.picture
+    }
+
+    func setSeekableWindow(_ range: LiveSeekableWindow?, picture: TimeInterval) {
+        latestWindow = (range, picture)
+        if windowNeedsPublishing { publishedWindow = latestWindow }
+    }
+
+    private var windowNeedsPublishing: Bool {
+        guard let old = publishedWindow.range, let new = latestWindow.range else {
+            return publishedWindow.range != latestWindow.range
+        }
+        return new.upperBound < old.upperBound || new.duration < old.duration - 0.1
+            || new.upperBound - old.upperBound >= 1 || abs(new.lowerBound - old.lowerBound) >= 1
+            || abs(latestWindow.picture - publishedWindow.picture) >= 1
+    }
 }
 
 @MainActor
@@ -2080,7 +2110,7 @@ final class LiveChannelPlayerModel {
     private(set) var seekableWindow: LiveSeekableWindow? {
         get { playbackState.seekableWindow }
         set {
-            playbackState.seekableWindow = newValue
+            playbackState.setSeekableWindow(newValue, picture: playbackState.seekablePicturePosition)
             if newValue == nil { playbackState.behindLiveSeconds = 0 }
         }
     }
@@ -3233,11 +3263,12 @@ final class LiveChannelPlayerModel {
     }
 
     private func refreshLiveWindow(_ snapshot: LiveChannelEngineSnapshot) {
-        seekableWindow = snapshot.seekableRange.flatMap {
+        if let window = snapshot.seekableRange.flatMap({
             LiveSeekableWindow(ranges: [(start: $0.lowerBound, duration: $0.upperBound - $0.lowerBound)])
-        }
-        if let window = seekableWindow {
-            playbackState.seekablePicturePosition = min(max(window.lowerBound, lastPosition), window.upperBound)
+        }) {
+            playbackState.setSeekableWindow(window, picture: min(max(window.lowerBound, lastPosition), window.upperBound))
+        } else {
+            seekableWindow = nil
         }
         guard pendingSeekTarget == nil else { return }
         if let window = seekableWindow, let rewindClock, snapshot.position.isFinite {

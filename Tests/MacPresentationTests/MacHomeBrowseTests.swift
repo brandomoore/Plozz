@@ -558,6 +558,9 @@ final class MacHomeBrowseTests: XCTestCase {
         root.liveTV = .init(status: .available, channelCount: 1)
         second.liveTV = .init(status: .available, channelCount: 1)
         XCTAssertEqual(root.liveTVAccounts.map(\.account.userID), ["first", "second"])
+        let liveRows = try XCTUnwrap(MacNavigationPlan(library: root).shortcuts[NavigationLibraryLayout.liveTVKey]?.rows)
+        XCTAssertTrue(liveRows.allSatisfy { $0.title == nil }, "Every row should say Live TV")
+        XCTAssertEqual(liveRows.map(\.source), [root.sourceLabel, second.sourceLabel])
         root.loaded = true
         root.hero.settings.isEnabled = false
         session.liveBuffer = .tenSeconds

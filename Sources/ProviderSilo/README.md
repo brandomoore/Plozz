@@ -90,3 +90,9 @@ number in the URL does not identify the sidecar.
 Offline copies use the device download registry, not playback sessions.
 Reconcile an uncertain create against the registry before retrying. Check
 the download ID, revision and file against the manifest before transfer.
+
+## Remote control
+
+Each control connection needs a new ticket, sent as a WebSocket subprotocol
+and never in the URL. Silo can repeat a command after a reconnect, so answer
+a command ID it has seen with the earlier result instead of running it again.

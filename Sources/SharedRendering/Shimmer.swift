@@ -15,49 +15,62 @@ private struct ShimmerModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shimmerAnimationsEnabled) private var animationsEnabled
     @Environment(\.plozzShimmerEnabled) private var shimmerEnabled
-    @State private var phase: CGFloat = -1
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isAppeared = false
 
     private var intensity: Double {
         colorScheme == .dark ? darkIntensity : lightIntensity
     }
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        guard active && animationsEnabled else { return AnyView(content) }
-        if reduceMotion || !ThemeMesh.supportsMesh {
-            return AnyView(content.opacity(0.65))
-        }
-        guard shimmerEnabled else { return AnyView(content) }
-        return AnyView(
+        if !active || !animationsEnabled {
+            content
+        } else if reduceMotion || !ThemeMesh.supportsMesh {
+            content.opacity(0.65)
+        } else {
             content
                 .overlay {
-                    GeometryReader { geo in
-                        let width = geo.size.width
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .white.opacity(intensity), location: 0.5),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: max(width, 1) * 0.95)
-                        .drawingGroup()
-                        .offset(x: phase * max(width, 1) * 2.0)
-                        .animation(
-                            .easeInOut(duration: duration).repeatForever(autoreverses: false),
-                            value: phase
-                        )
-                        .blendMode(.plusLighter)
-                        .allowsHitTesting(false)
+                    if shimmerEnabled && isAppeared && scenePhase == .active {
+                        ShimmerSweep(duration: duration, intensity: intensity, mask: content)
                     }
-                    .mask(content)
                 }
-                .onAppear {
-                    phase = 1
-                }
-                .onDisappear { phase = -1 }
-        )
+                .onAppear { isAppeared = true }
+                .onDisappear { isAppeared = false }
+        }
+    }
+}
+
+private struct ShimmerSweep<Mask: View>: View {
+    let duration: Double
+    let intensity: Double
+    let mask: Mask
+    @State private var phase: CGFloat = -1
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.0),
+                    .init(color: .white.opacity(intensity), location: 0.5),
+                    .init(color: .clear, location: 1.0)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: width * 0.95)
+            .drawingGroup()
+            .offset(x: phase * width * 2.0)
+            .animation(
+                phase == 1 ? .easeInOut(duration: duration).repeatForever(autoreverses: false) : nil,
+                value: phase
+            )
+            .blendMode(.plusLighter)
+            .allowsHitTesting(false)
+        }
+        .mask(mask)
+        .onAppear { phase = 1 }
     }
 }
 

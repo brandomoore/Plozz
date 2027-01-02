@@ -85,14 +85,16 @@ final class StreamingPlaybackTests: XCTestCase {
             (.automatic, false, .permissionDenied, ["first"]),
             (.automatic, false, .serverHTTP(429), ["first"])
         ] {
-            let provider = QualityPlaybackProvider(kind: .jellyfin)
-            await provider.setPreparationFailure(failure)
-            let (player, engine) = recoveryPlayer(provider: provider, mode: mode, explicit: explicit)
-            await player.load()
-            let calls = await provider.calls
-            XCTAssertEqual(calls.compactMap(\.source), expected)
-            XCTAssertTrue(engine.loadedRequests.isEmpty)
-            await player.stop()
+            for kind in [ProviderKind.jellyfin, .plex] {
+                let provider = QualityPlaybackProvider(kind: kind)
+                await provider.setPreparationFailure(failure)
+                let (player, engine) = recoveryPlayer(provider: provider, mode: mode, explicit: explicit)
+                await player.load()
+                let calls = await provider.calls
+                XCTAssertEqual(calls.compactMap(\.source), expected, "\(kind), \(mode), explicit: \(explicit)")
+                XCTAssertTrue(engine.loadedRequests.isEmpty)
+                await player.stop()
+            }
         }
     }
 

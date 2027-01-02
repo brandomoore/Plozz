@@ -311,13 +311,67 @@ struct TraktClient: Sendable {
         cache: TraktHistoryCache? = nil, cacheScope: String? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
+        let read = try await readHistory(accessToken: accessToken, connectionID: connectionID, cache: cache,
+                                         cacheScope: cacheScope, policy: .complete, validateScope: validateScope)
+        guard let snapshot = read.snapshot else { throw TrackerHistoryError.incompleteSnapshot }
+        return snapshot
+    }
+
+    func readHistory(
+        accessToken: String, connectionID: String,
+        cache: TraktHistoryCache?, cacheScope: String?, policy: TraktHistoryReadPolicy,
+        validateScope: @escaping @Sendable () async throws -> Void
+    ) async throws -> TrackerWatchHistory.Read {
+        let start = ContinuousClock.now
+        let allowPartial = policy != .complete
+        let reusePartial = policy == .automatic || policy == .reconcilePauses
+        var displayOnly = false
         let generation = await cache?.generation
         async let activity = historyActivity(accessToken: accessToken, validateScope: validateScope)
         var entries: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         if let cache, let cacheScope { entries = await cache.load(scope: cacheScope) }
         let before = try await activity
+        let checkCurrency: @Sendable () async throws -> Bool = {
+            try await self.historyActivity(accessToken: accessToken, validateScope: validateScope).sameHistory(as: before)
+        }
+        var reusedWatches: [TrackerHistoryObservation]?
+        var priorPauseIDs = Set<String>()
         var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
-        for playback in [false, true] {
+        var unsupported = 0
+        func report(_ mode: LibraryDiagnosticJournal.TraktRead) {
+            LibraryDiagnosticJournal.shared.recordHistory(.traktRead(
+                mode: mode, watchGroupsRead: updates.keys.filter { !$0.playback }.count,
+                pauseGroupsRead: updates.keys.filter(\.playback).count, bypassPartial: !reusePartial
+            ), since: start)
+        }
+        if let cache, let cacheScope, let generation {
+            try await validateScope()
+            if !entries.isEmpty, let snapshot = try await cache.completeSnapshot(
+                scope: cacheScope, connection: connectionID, activity: before, generation: generation
+            ) {
+                report(.cachedComplete)
+                return .complete(snapshot.checkingCurrency(checkCurrency))
+            }
+        }
+        if reusePartial, let cache, let cacheScope, let generation,
+           let previous = try await cache.displayObservations(
+               scope: cacheScope, connection: connectionID, activity: before, generation: generation
+           ) {
+            if previous.pausesCurrent, policy == .automatic {
+                report(.cachedPartial)
+                return .partialTrakt(connectionID: connectionID, observations: previous.observations)
+            }
+            var watches: [TrackerHistoryObservation] = []
+            watches.reserveCapacity(previous.observations.count)
+            for observation in previous.observations {
+                if case .watched = observation.fact { watches.append(observation) }
+                else if policy == .reconcilePauses { priorPauseIDs.insert(observation.recordID) }
+            }
+            reusedWatches = watches
+            entries.removeAll()
+        }
+        let readOrder = priorPauseIDs.isEmpty ? [false, true] : [true, false]
+        for playback in readOrder where playback || reusedWatches == nil {
             let groups = TraktHistoryGroup.allCases.filter { $0.playback == playback }
             let changed = groups.filter { entries[$0]?.stamp != $0.stamp(before) }
             if changed.isEmpty { continue }
@@ -325,9 +379,10 @@ struct TraktClient: Sendable {
                 do {
                     for group in changed {
                         let records = try await refreshedRecords(
-                            group, prior: entries[group], revision: group.stamp(before), token: accessToken, validate: validateScope
+                            group, prior: entries[group], revision: group.stamp(before), token: accessToken,
+                            policy: policy, validate: validateScope
                         )
-                        updates[group] = try .init(group, stamp: group.stamp(before), records: records)
+                        updates[group] = try .init(group, stamp: group.stamp(before), records: records, allowPartial: allowPartial)
                     }
                     continue
                 } catch is TraktFilteredPaginationChanged {
@@ -338,25 +393,38 @@ struct TraktClient: Sendable {
             do {
                 all = try await paginatedGET(
                     path: playback ? "/sync/playback" : "/users/me/history", accessToken: accessToken,
-                    requiresCompleteEvidence: true, reportCorrectedWatchTotal: !playback, validateScope: validateScope
+                    requiresCompleteEvidence: true, reportCorrectedWatchTotal: !playback,
+                    decodePage: policy.decodePage, validateScope: validateScope
                 )
             } catch let correction as TraktCorrectedWatchTotal {
                 let boundary = correction.ids.count < correction.count
                     ? Self.parseTimestamp(before.all).map { Date(timeIntervalSince1970: floor($0.timeIntervalSince1970)) } : nil
-                all = try await verifyWatchRanges(correction, boundary: boundary, accessToken: accessToken, validateScope: validateScope)
-                for group in groups where !changed.contains(group) {
-                    guard let cached = entries[group] else { continue }
-                    let recoveredIDs = Set(all.lazy.filter { $0.type == group.type }.map(\.id))
-                    guard cached.records.allSatisfy({ recoveredIDs.contains($0.id) }) else {
+                let ranges = try await verifyWatchRanges(correction, boundary: boundary, accessToken: accessToken,
+                                                         policy: policy, validateScope: validateScope)
+                guard ranges.complete || allowPartial else {
+                    throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
+                }
+                displayOnly = !ranges.complete
+                all = ranges.records
+            }
+            var unclassified = all.count
+            for group in groups {
+                let records = all.filter { $0.type == group.type }
+                unclassified -= records.count
+                let entry = try TraktHistoryCache.Entry(group, stamp: group.stamp(before), records: records, allowPartial: allowPartial)
+                if !playback, !changed.contains(group), let cached = entries[group] {
+                    let recovered = Dictionary(entry.observations.map { ($0.recordID, $0) }, uniquingKeysWith: { first, _ in first })
+                    guard cached.observations.allSatisfy({ recovered[$0.recordID] == $0 }) else {
                         throw TraktHistoryDiagnostics.incomplete("watches", "missing-cached-watch")
                     }
                 }
+                updates[group] = entry
             }
-            guard all.allSatisfy({ $0.type == "movie" || $0.type == "episode" }) else {
-                throw TrackerHistoryError.invalidObservation
-            }
-            for group in groups {
-                updates[group] = try .init(group, stamp: group.stamp(before), records: all.filter { $0.type == group.type })
+            guard unclassified == 0 || allowPartial else { throw TrackerHistoryError.invalidObservation }
+            unsupported += unclassified
+            if playback, !priorPauseIDs.isEmpty {
+                for entry in updates.values { priorPauseIDs.subtract(entry.observations.map(\.recordID)) }
+                if !priorPauseIDs.isEmpty { reusedWatches = nil }
             }
         }
         if !updates.isEmpty {
@@ -364,16 +432,46 @@ struct TraktClient: Sendable {
             guard before.sameHistory(as: after) else { throw TraktHistoryDiagnostics.incomplete("activity", "changed-during-read") }
             entries.merge(updates) { _, new in new }
         }
+        var observations = reusedWatches ?? []
+        observations.reserveCapacity(observations.count + entries.values.reduce(0) { $0 + $1.observations.count })
+        for group in TraktHistoryGroup.allCases {
+            if let entry = entries[group] { observations.append(contentsOf: entry.observations) }
+        }
+        let invalid = updates.mapValues(\.invalidCount)
+        if unsupported > 0 || invalid.values.contains(where: { $0 > 0 }) {
+            LibraryDiagnosticJournal.shared.recordHistory(.traktInvalidRecords(
+                movieWatches: invalid[.movieWatches] ?? 0, episodeWatches: invalid[.episodeWatches] ?? 0,
+                moviePauses: invalid[.moviePauses] ?? 0, episodePauses: invalid[.episodePauses] ?? 0, unsupported: unsupported
+            ))
+            displayOnly = true
+        }
+        if displayOnly || reusedWatches != nil {
+            guard !observations.isEmpty else { throw TrackerHistoryError.invalidObservation }
+            guard Set(observations.map(\.recordID)).count == observations.count else {
+                throw TraktHistoryDiagnostics.incomplete("watches", "duplicate-record")
+            }
+            try await validateScope()
+            if let cache, let cacheScope, let generation {
+                try await cache.rememberDisplay(observations, scope: cacheScope, connection: connectionID,
+                                                activity: before, generation: generation, reusedWatches: reusedWatches != nil)
+            }
+            let watches = reusedWatches?.count ?? TraktHistoryGroup.allCases.filter { !$0.playback }.reduce(0) {
+                $0 + (entries[$1]?.observations.count ?? 0)
+            }
+            LibraryDiagnosticJournal.shared.recordHistory(.traktDisplayOnly(watches: watches, pauses: observations.count - watches))
+            report(reusedWatches == nil ? .partial : .refreshedPauses)
+            return .partialTrakt(connectionID: connectionID, observations: observations)
+        }
         let snapshot = try TrackerHistorySnapshot(
-            trackerID: "trakt", connectionID: connectionID, observations: TraktHistoryGroup.allCases.flatMap { entries[$0]?.observations ?? [] },
-            completeness: .apiCount(entries.values.reduce(0) { $0 + $1.records.count }),
-            isStillCurrent: { try await self.historyActivity(accessToken: accessToken, validateScope: validateScope).sameHistory(as: before) }
+            trackerID: "trakt", connectionID: connectionID, observations: observations,
+            completeness: .apiCount(entries.values.reduce(0) { $0 + $1.records.count })
         )
         try await validateScope()
         if let cache, let cacheScope, let generation {
-            try await cache.save(updates, scope: cacheScope, generation: generation)
+            try await cache.save(updates, snapshot: snapshot, activity: before, scope: cacheScope, generation: generation)
         }
-        return snapshot
+        report(updates.isEmpty ? .cachedComplete : .complete)
+        return .complete(snapshot.checkingCurrency(checkCurrency))
     }
 
     private func historyActivity(
@@ -405,6 +503,7 @@ struct TraktClient: Sendable {
         query: [URLQueryItem] = [], maximumResponseBytes: Int? = nil,
         reportCorrectedWatchTotal: Bool = false,
         reportFilteredPaginationChange: Bool = false,
+        decodePage: @escaping @Sendable (Data) throws -> [T] = { try JSONDecoder.plozz.decode([T].self, from: $0) },
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> [T] {
         let limit = historyRead != nil && (path == "/users/me/history" || path.hasPrefix("/users/me/history/")) ? 250 : 100
@@ -414,8 +513,10 @@ struct TraktClient: Sendable {
         var seenIDs: Set<Int> = []
         var expectedItemCount: Int?
         var expectedPageCount: Int?
-        let parallelHistory = historyRead != nil && requiresCompleteEvidence && path == "/users/me/history"
-        let canRebuildFromRanges = reportCorrectedWatchTotal && parallelHistory && query.isEmpty
+        let combined = path == "/users/me/history"
+        let parallelHistory = historyRead != nil && requiresCompleteEvidence
+            && (combined || path == "/users/me/history/movies" || path == "/users/me/history/episodes")
+        let canRebuildFromRanges = reportCorrectedWatchTotal && parallelHistory && combined && query.isEmpty
         func request(_ page: Int) -> Endpoint {
             var endpoint = Endpoint(
                 method: .get,
@@ -437,32 +538,42 @@ struct TraktClient: Sendable {
             }
             return endpoint
         }
-        var pending: [Int: (Data, HTTPURLResponse)] = [:]
+        typealias Page = Result<(Data, HTTPURLResponse), Error>
+        var pending: [Int: Page] = [:]
         while page <= maximumPages {
             try Task.checkCancellation()
             try await validateScope()
             // Wait for page one to establish bounds. Consume concurrent results in page
             // order so corrections and duplicate checks see the exact prefix.
             if parallelHistory, pending.isEmpty, let last = expectedPageCount, page < last {
-                pending = try await withThrowingTaskGroup(of: (Int, Data, HTTPURLResponse).self) { group in
+                pending = try await withThrowingTaskGroup(of: (Int, Page).self) { group in
                     for number in page...min(page + 3, last) {
                         let endpoint = request(number)
                         group.addTask {
-                            let (data, response) = try await readPage(endpoint, validate: validateScope)
+                            let data: Data, response: HTTPURLResponse
+                            do { (data, response) = try await readPage(endpoint, validate: validateScope) }
+                            catch let error as URLError where error.code != .cancelled { return (number, .failure(error)) }
+                            catch let error as AppError where error == .serverUnreachable || error == .invalidResponse {
+                                return (number, .failure(error))
+                            }
                             try Task.checkCancellation()
                             try await validateScope()
-                            guard response.statusCode == 200 else { throw oauthError(data: data, response: response) }
-                            return (number, data, response)
+                            if response.statusCode != 200 {
+                                let error = oauthError(data: data, response: response)
+                                if error.interruptsAccountReads { throw error }
+                                return (number, .failure(error))
+                            }
+                            return (number, .success((data, response)))
                         }
                     }
-                    var batch: [Int: (Data, HTTPURLResponse)] = [:]
-                    for try await (number, data, response) in group { batch[number] = (data, response) }
+                    var batch: [Int: Page] = [:]
+                    for try await (number, result) in group { batch[number] = result }
                     return batch
                 }
             }
             let (data, response): (Data, HTTPURLResponse)
             if let buffered = pending.removeValue(forKey: page) {
-                (data, response) = buffered
+                (data, response) = try buffered.get()
             } else {
                 (data, response) = try await readPage(request(page), validate: validateScope)
             }
@@ -478,7 +589,7 @@ struct TraktClient: Sendable {
             }
             let entries: [T]
             do {
-                entries = try JSONDecoder.plozz.decode([T].self, from: data)
+                entries = try decodePage(data)
             } catch {
                 throw AppError.decoding
             }
@@ -503,6 +614,10 @@ struct TraktClient: Sendable {
                 }
                 guard (0...(limit * maximumPages)).contains(count) else {
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
+                }
+                if page == 1 {
+                    result.reserveCapacity(count)
+                    seenIDs.reserveCapacity(count)
                 }
                 guard (expectedItemCount == nil || expectedItemCount == count),
                       (expectedPageCount == nil || expectedPageCount == pages) else {

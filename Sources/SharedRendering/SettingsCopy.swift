@@ -28,8 +28,8 @@ public enum SettingsCopy {
         "No Thanks turns off all diagnostic sharing. You can change your choice anytime in Settings > Help & Diagnostics."
     public static let publicInsights: LocalizedStringResource =
         "I share which features are popular so anyone can help improve Plozz. The results don’t identify you or show what you watch. I’ll never sell your data."
-    public static let weeklyCounts: LocalizedStringResource =
-        "Weekly counts include your platform, source types, playback formats and features used, up to 20 uses each. No titles, searches, addresses or account identifiers."
+    public static let activeCounts: LocalizedStringResource =
+        "Plozz counts active devices and which features and settings they use."
     public static let emptyCounts: LocalizedStringResource = "No weekly counts pending."
     public static let communityDisclosure: LocalizedStringResource =
         "Share anonymous crash reports and which features you use to help me fix bugs and decide what to improve next."

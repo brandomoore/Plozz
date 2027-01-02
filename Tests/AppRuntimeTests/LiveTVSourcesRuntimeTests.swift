@@ -625,7 +625,7 @@ private final class SourcesRuntimeFixture {
             ),
             cache: cache, loader: loader, preferencesStore: preferences,
             scanCoordinator: LiveTVChannelScanCoordinator(
-                store: LiveTVChannelHealthStore(defaults: defaults, namespace: "actual-root-owner")
+                store: LiveTVChannelHealthStore(directory: directory, defaults: defaults, namespace: "actual-root-owner")
             ),
             context: { [weak self] in
                 guard let self, self.hasAccess else { return nil }

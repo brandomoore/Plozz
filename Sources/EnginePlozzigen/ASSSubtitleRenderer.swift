@@ -31,7 +31,16 @@ struct ASSSubtitleDocument: Sendable {
     let identity: String
     let header: String
     let fonts: [ASSSubtitleFont]
-    let size: CGSize
+    var size: CGSize
+    var storageSize: CGSize?
+
+    static func canvas(source: CGSize, viewport: CGSize) -> CGSize {
+        guard source.width > 0, source.height > 0 else { return .zero }
+        let target = viewport.width > 0 && viewport.height > 0 ? viewport : source
+        let scale = min(target.width / source.width, target.height / source.height,
+                        3_840 / source.width, 2_160 / source.height)
+        return CGSize(width: (source.width * scale).rounded(), height: (source.height * scale).rounded())
+    }
 
     func rendererHeader() throws -> String {
         let limit = 4 * 1_024 * 1_024
@@ -73,8 +82,9 @@ actor ASSSubtitleRasterizer {
     private var snapshot: [ASSSubtitleEvent] = []
     private var snapshotRevision: Int?
     private var admittedThrough = -Double.infinity
-    private var nextCueBoundary = Double.infinity
+    private var nextCueBoundary = -Double.infinity
     private var lastTime: Double?
+    private var staticUntil = Int64.min
 
     struct Frame: Sendable {
         let changed: Bool
@@ -85,7 +95,7 @@ actor ASSSubtitleRasterizer {
     }
 
     func render(document: ASSSubtitleDocument, events incoming: [ASSSubtitleEvent], time: Double,
-                snapshotRevision revision: Int? = nil) throws -> Frame {
+                snapshotRevision revision: Int? = nil, needsBoundary: Bool = true) throws -> Frame {
         let started = ProcessInfo.processInfo.systemUptime
         guard time.isFinite, abs(time) < Double(Int64.max) / 2_000 else { throw ASSSubtitleRenderError.invalidCanvas }
         if identity != document.identity {
@@ -98,10 +108,12 @@ actor ASSSubtitleRasterizer {
             snapshot = []
             snapshotRevision = nil
             admittedThrough = -.infinity
-            nextCueBoundary = .infinity
+            nextCueBoundary = -.infinity
             lastTime = nil
+            staticUntil = .min
         }
         guard let context else { throw ASSSubtitleRenderError.initialization }
+        let rewound = lastTime.map { time < $0 } ?? false
         let movedBackward = lastTime.map { time < $0 - 0.1 } ?? false
         if movedBackward {
             ass_flush_events(context.track)
@@ -135,7 +147,9 @@ actor ASSSubtitleRasterizer {
             snapshot = incoming
             snapshotRevision = revision
         }
-        if movedBackward || changedSnapshot || time >= nextCueBoundary {
+        if !needsBoundary {
+            nextCueBoundary = -.infinity
+        } else if rewound || changedSnapshot || time >= nextCueBoundary {
             nextCueBoundary = .infinity
             for event in incoming where event.start.isFinite && event.end.isFinite && event.end > event.start {
                 if event.start > time { nextCueBoundary = min(nextCueBoundary, event.start) }
@@ -155,17 +169,21 @@ actor ASSSubtitleRasterizer {
             earliestEnd = min(earliestEnd, event.end)
             addedEvents += 1
         }
+        let timestamp = Self.timestamp(time)
         var changed: Int32 = 0
-        let images = ass_render_frame(context.renderer, context.track, Int64((time * 1_000).rounded()), &changed)
-        guard changed != 0 else {
-            return Frame(changed: false, images: [],
-                         renderSeconds: ProcessInfo.processInfo.systemUptime - started, addedEvents: addedEvents,
-                         nextCueBoundary: nextCueBoundary.isFinite ? nextCueBoundary : nil)
+        var composited: [SubtitleImage] = []
+        if rewound || addedEvents > 0 || timestamp >= staticUntil {
+            let images = ass_render_frame(context.renderer, context.track, timestamp, &changed)
+            if changed != 0 { composited = try context.composite(images) }
+            staticUntil = plozz_ass_static_until(context.track, timestamp)
         }
-        let composited = try context.composite(images)
-        return Frame(changed: true, images: composited,
+        return Frame(changed: changed != 0, images: composited,
                      renderSeconds: ProcessInfo.processInfo.systemUptime - started, addedEvents: addedEvents,
                      nextCueBoundary: nextCueBoundary.isFinite ? nextCueBoundary : nil)
+    }
+
+    static func timestamp(_ seconds: Double) -> Int64 {
+        Int64(floor(seconds * 1_000 + 1e-6))
     }
 
     final class Context {
@@ -174,6 +192,15 @@ actor ASSSubtitleRasterizer {
         let track: UnsafeMutablePointer<ASS_Track>
         let size: CGSize
         var regionLayout = ASSSubtitleRegionLayout()
+        private struct ScrollMask: Hashable {
+            let serial: UInt64
+            let type: UInt32
+            let color: UInt32
+            let x, y, height: Int32
+            let row: Int32
+        }
+        private var scrollImages: [[ScrollMask]: CGImage] = [:]
+        private var scrollBytes = 0
 
         init(document: ASSSubtitleDocument) throws {
             guard document.size.width > 0, document.size.height > 0,
@@ -203,7 +230,8 @@ actor ASSSubtitleRasterizer {
             ass_set_check_readorder(track, 0)
             size = document.size
             ass_set_frame_size(renderer, Int32(size.width), Int32(size.height))
-            ass_set_storage_size(renderer, Int32(size.width), Int32(size.height))
+            let storage = document.storageSize ?? size
+            ass_set_storage_size(renderer, Int32(storage.width), Int32(storage.height))
             ass_set_cache_limits(renderer, 1_000, 64)
             for font in document.fonts where !font.data.isEmpty && font.data.count <= 32 * 1_024 * 1_024 {
                 font.name.withCString { name in
@@ -249,31 +277,83 @@ actor ASSSubtitleRasterizer {
             let canvas = CGRect(origin: .zero, size: size)
             var layers: [ASS_Image] = []
             var rectangles: [CGRect] = []
+            var masks: [ScrollMask] = []
             var pointer = first
             while let image = pointer?.pointee {
                 if image.w > 0, image.h > 0 {
                     let bounds = CGRect(x: Int(image.dst_x), y: Int(image.dst_y),
                                         width: Int(image.w), height: Int(image.h)).intersection(canvas)
                     if !bounds.isNull, !bounds.isEmpty {
-                        layers.append(image)
+                        var full = ASS_Image()
+                        var row: Int32 = 0
+                        let serial = plozz_ass_scroll_mask(renderer, pointer, &full, &row)
+                        if serial != 0 {
+                            masks.append(.init(serial: serial, type: image.type, color: image.color,
+                                               x: full.dst_x - (layers.first?.dst_x ?? full.dst_x),
+                                               y: image.dst_y, height: image.h, row: row))
+                        }
+                        layers.append(serial != 0 ? full : image)
                         rectangles.append(bounds)
                     }
                 }
                 pointer = image.next
             }
-            return try regionLayout.regions(for: rectangles, canvas: size).map {
-                try composite(layers, clippedBounds: rectangles, region: $0)
+            let regions = regionLayout.regions(for: rectangles, canvas: size)
+            if masks.isEmpty, !scrollImages.isEmpty {
+                scrollImages.removeAll()
+                scrollBytes = 0
+            }
+            return try regions.map { region in
+                let bounds = region.bounds.integral
+                let image: CGImage
+                if regions.count == 1, masks.count == layers.count {
+                    image = try scrollImage(layers, masks: masks, visible: bounds)
+                } else {
+                    image = try composite(layers, clippedBounds: rectangles, region: region)
+                }
+                return SubtitleImage(cgImage: image,
+                                     normalizedRect: CGRect(x: bounds.minX / size.width, y: bounds.minY / size.height,
+                                                            width: bounds.width / size.width, height: bounds.height / size.height),
+                                     canvasSize: size, controlAvoidance: region.avoidance)
             }
         }
 
+        private func scrollImage(_ layers: [ASS_Image], masks: [ScrollMask], visible: CGRect) throws -> CGImage {
+            let rects = layers.map { CGRect(x: Int($0.dst_x), y: Int($0.dst_y), width: Int($0.w), height: Int($0.h)) }
+            let full = rects.reduce(CGRect.null) { $0.union($1) }
+            let indices = Array(layers.indices)
+            if full.width > size.width || full.width * full.height > 2_073_600 {
+                return try composite(layers, clippedBounds: rects.map { $0.intersection(visible) },
+                                     region: .init(indices: indices, bounds: visible, avoidance: .fixed))
+            }
+            let image: CGImage
+            if let cached = scrollImages[masks] {
+                image = cached
+            } else {
+                image = try composite(layers, clippedBounds: rects,
+                                      region: .init(indices: indices, bounds: full, avoidance: .fixed))
+                let bytes = image.bytesPerRow * image.height
+                if scrollImages.count >= 8 || scrollBytes + bytes > 16 * 1_024 * 1_024 {
+                    scrollImages.removeAll()
+                    scrollBytes = 0
+                }
+                scrollImages[masks] = image
+                scrollBytes += bytes
+            }
+            guard let crop = image.cropping(to: visible.offsetBy(dx: -full.minX, dy: -full.minY)) else {
+                throw ASSSubtitleRenderError.invalidBitmap
+            }
+            return crop
+        }
+
         private func composite(_ layers: [ASS_Image], clippedBounds: [CGRect],
-                               region: ASSSubtitleRegionLayout.Region) throws -> SubtitleImage {
+                               region: ASSSubtitleRegionLayout.Region) throws -> CGImage {
             let bounds = region.bounds.integral
             guard let context = CGContext(
                 data: nil, width: Int(bounds.width), height: Int(bounds.height),
                 bitsPerComponent: 8, bytesPerRow: Int(bounds.width) * 4,
                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
             ), let output = context.data?.assumingMemoryBound(to: UInt8.self) else {
                 throw ASSSubtitleRenderError.allocation
             }
@@ -293,14 +373,11 @@ actor ASSSubtitleRasterizer {
                 plozz_ass_blend_bitmap(
                     output.advanced(by: outputOffset), stride,
                     bitmap.advanced(by: maskOffset), Int(image.stride),
-                    Int(clipped.width), Int(clipped.height), image.color
+                    Int(clipped.width), Int(clipped.height), image.color.byteSwapped << 8 | (image.color & 255)
                 )
             }
             guard let image = context.makeImage() else { throw ASSSubtitleRenderError.allocation }
-            return SubtitleImage(cgImage: image,
-                                 normalizedRect: CGRect(x: bounds.minX / size.width, y: bounds.minY / size.height,
-                                                        width: bounds.width / size.width, height: bounds.height / size.height),
-                                 canvasSize: size, controlAvoidance: region.avoidance)
+            return image
         }
     }
 }
@@ -373,19 +450,25 @@ final class ASSSubtitleRenderer {
     private var failed = false
     var onFrame: (([SubtitleCue]) -> Void)?
     private(set) var sampledTime: Double?
-    private var scheduled = false
+    enum Timing {
+        case immediate, scheduled, softwarePicture
+        case picture(SubtitlePictureClock, SubtitlePictureClock.Frame, offset: Double)
+    }
+    private var timing = Timing.immediate
+    private var lastPicture: Double?
+    private(set) var sampledDeadline: Double?
 
     func update(document: ASSSubtitleDocument, events: [ASSSubtitleEvent]) {
-        if self.document?.identity != document.identity || events.isEmpty { clear() }
+        if self.document?.identity != document.identity || self.document?.size != document.size || events.isEmpty { clear() }
         self.document = document
         self.events = events
         eventSnapshotRevision &+= 1
         lastTime = nil
     }
 
-    func tick(_ time: Double, frameRate: Double? = nil, scheduled: Bool = false) {
+    func tick(_ time: Double, frameRate: Double? = nil, timing: Timing = .immediate) {
         guard !failed, document != nil, time.isFinite else { return }
-        self.scheduled = scheduled
+        self.timing = timing
         renderLead.tick(time, uptime: ProcessInfo.processInfo.systemUptime)
         requestedTime = time
         self.frameRate = frameRate
@@ -393,24 +476,44 @@ final class ASSSubtitleRenderer {
     }
 
     private func renderPendingFrame() {
-        guard pending == nil, let document, let time = requestedTime,
-              lastTime.map({ abs(time - $0) >= 0.001 }) ?? true else { return }
-        let crossedBoundary = nextCueBoundary.flatMap { boundary in
-            lastTime.map { $0 < boundary && boundary <= time } == true ? boundary : nil
+        guard pending == nil, let document, let time = requestedTime, time != lastTime else { return }
+        let renderTime: Double
+        let deadline: Double?
+        switch timing {
+        case .picture(let clock, let target, let offset):
+            guard let frame = clock.frame(at: target.presentation, after: lastPicture) else { return }
+            renderTime = frame.source - offset
+            deadline = frame.presentation
+            if frame.presentation == target.presentation || frame.presentation == lastPicture { requestedTime = nil }
+            lastPicture = frame.presentation
+        case .softwarePicture:
+            renderTime = time
+            deadline = nil
+            requestedTime = nil
+        case .scheduled:
+            let edge = nextCueBoundary.flatMap { boundary -> Double? in
+                guard let lastTime, lastTime < boundary, boundary <= time,
+                      time - boundary <= Self.scheduleLookahead else { return nil }
+                return boundary
+            }
+            guard edge != nil || pacer.admit(time, frameRate: frameRate, cueBoundary: nextCueBoundary) else { return }
+            if edge == nil { requestedTime = nil }
+            renderTime = edge ?? time
+            deadline = nil
+            lastPicture = nil
+        case .immediate:
+            guard pacer.admit(time, frameRate: frameRate, cueBoundary: nextCueBoundary) else { return }
+            renderTime = renderLead.time(for: time)
+            deadline = nil
+            requestedTime = nil
         }
-        let scheduledEdge = scheduled ? crossedBoundary.flatMap {
-            time - $0 <= Self.scheduleLookahead ? $0 : nil
-        } : nil
-        guard scheduledEdge != nil || pacer.admit(time, frameRate: frameRate, cueBoundary: nextCueBoundary) else { return }
-        if scheduledEdge == nil { requestedTime = nil }
+        lastTime = requestedTime == nil ? time : renderTime
         let revision = revision, events = events, eventSnapshotRevision = eventSnapshotRevision, rasterizer = rasterizer
-        let renderTime = scheduled ? (scheduledEdge ?? time) : renderLead.time(for: time)
-        lastTime = scheduled ? renderTime : time
         let started = ProcessInfo.processInfo.systemUptime
         pending = Task(priority: .userInitiated) { [weak self] in
             do {
                 let frame = try await rasterizer.render(document: document, events: events, time: renderTime,
-                                                        snapshotRevision: eventSnapshotRevision)
+                                                        snapshotRevision: eventSnapshotRevision, needsBoundary: deadline == nil)
                 guard let self, !Task.isCancelled, self.revision == revision else { return }
                 pending = nil
                 renderLead.complete(elapsed: ProcessInfo.processInfo.systemUptime - started)
@@ -419,9 +522,10 @@ final class ASSSubtitleRenderer {
                 defer { renderPendingFrame() }
                 guard frame.changed else { return }
                 sampledTime = renderTime
+                sampledDeadline = deadline
                 onFrame?(frame.images.map {
-                    frameID &+= 1
-                    return SubtitleCue(id: frameID, start: 0, end: .greatestFiniteMagnitude, body: .image($0))
+                    self.frameID &+= 1
+                    return SubtitleCue(id: self.frameID, start: 0, end: .greatestFiniteMagnitude, body: .image($0))
                 })
             } catch {
                 guard let self, !Task.isCancelled, self.revision == revision else { return }
@@ -429,6 +533,7 @@ final class ASSSubtitleRenderer {
                 requestedTime = nil
                 failed = true
                 sampledTime = nil
+                sampledDeadline = nil
                 onFrame?([])
                 PlozzLog.playback.error("ASS subtitle rendering failed: \(String(describing: error))")
             }
@@ -440,6 +545,8 @@ final class ASSSubtitleRenderer {
         pending?.cancel()
         pending = nil
         requestedTime = nil
+        timing = .immediate
+        lastPicture = nil
         document = nil
         events = []
         lastTime = nil
@@ -450,6 +557,7 @@ final class ASSSubtitleRenderer {
         failed = false
         rasterizer = ASSSubtitleRasterizer()
         sampledTime = nil
+        sampledDeadline = nil
         onFrame?([])
     }
 

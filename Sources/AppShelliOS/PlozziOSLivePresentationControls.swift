@@ -16,10 +16,8 @@ struct PlozziOSLivePresentationControls: View {
                         pictureInPicture.toggle()
                     } label: {
                         Label("Picture in Picture", systemImage: "pip.enter")
-                            .font(.headline)
                     }
                     .labelStyle(.iconOnly)
-                    .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
                     .accessibilityIdentifier("live-channel-pip")
                     .accessibilityValue(pictureInPicture.isStarting ? "Starting" :
                         pictureInPicture.isActive ? "Active" : "Inactive")
@@ -31,6 +29,7 @@ struct PlozziOSLivePresentationControls: View {
                 }
             }
         }
+        .playerUtilityButton()
         .foregroundStyle(.white)
         .opacity(context.showsControls ? 1 : 0)
         .allowsHitTesting(context.showsControls)
