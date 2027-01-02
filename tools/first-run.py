@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -82,7 +83,7 @@ def verify_identity(info, signed, identity, platform):
         raise ValueError("Setup discovery is not isolated.")
     schemes = [scheme for entry in info.get("CFBundleURLTypes", [])
                for scheme in entry.get("CFBundleURLSchemes", [])]
-    if schemes != [identity["urlScheme"]]:
+    if sorted(schemes) != sorted([identity["urlScheme"], bundle + ".external-player"]):
         raise ValueError("Test app must not register normal Plozz deep links.")
 
 
@@ -115,6 +116,28 @@ def signing_arguments(environment):
         raise ValueError("Configured provisioning key file is missing.")
     return ["-authenticationKeyPath", values["ASC_KEY_PATH"], "-authenticationKeyID", values["ASC_KEY_ID"],
             "-authenticationKeyIssuerID", values["ASC_ISSUER_ID"]]
+
+
+def verify_profile(profile, identity, platform):
+    entitlements = profile["Entitlements"]
+    team = entitlements.get("com.apple.developer.team-identifier")
+    device_family = "tvOS" if platform == "tvos" else "iOS"
+    if not team or entitlements.get("application-identifier") != team + "." + identity["bundle"]:
+        raise ValueError("The development profile does not match this first-run case.")
+    if device_family not in profile["Platform"] or not entitlements.get("get-task-allow") \
+            or profile["ExpirationDate"] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None):
+        raise ValueError("Expected a current development profile for the selected platform.")
+    # Apple can grant all services in the iOS profile. The signed app still needs exactly CloudKit.
+    services = entitlements.get("com.apple.developer.icloud-services")
+    environments = entitlements.get("com.apple.developer.icloud-container-environment")
+    if entitlements.get("com.apple.developer.icloud-container-identifiers") != [CONTAINER] \
+            or not isinstance(environments, list) or "Development" not in environments \
+            or not (services == "*" or isinstance(services, list) and "CloudKit" in services):
+        raise ValueError("The development profile must authorize the isolated first-run CloudKit container.")
+    if platform == "tvos" and "runs-as-current-user-with-user-independent-keychain" not in entitlements.get(
+        "com.apple.developer.user-management", []
+    ):
+        raise ValueError("The tvOS profile must authorize household Keychain access.")
 
 
 def command(arguments, environment, timeout=60, output=None):
@@ -164,19 +187,37 @@ def main():
     case.add_argument("--new", action="store_true", help="Create a fresh case; never erase an old one.")
     case.add_argument("--case", help="Reuse a case for a second device or subsequent launch.")
     parser.add_argument("--platform", choices=["tvos", "ios"], required=True)
-    parser.add_argument("--provisioning", choices=["api", "xcode"], default="xcode",
-                        help="Use the configured API key or the account already signed into Xcode.")
+    signing = parser.add_mutually_exclusive_group()
+    signing.add_argument("--provisioning", choices=["api", "xcode"], default="xcode",
+                         help="Use the configured API key or the account already signed into Xcode.")
+    signing.add_argument("--profile", type=uuid.UUID, help="Reuse an installed development profile for --case.")
     parser.add_argument("--device", help="Install on this explicit CoreDevice ID after signed-isolation checks.")
     args = parser.parse_args()
     if not os.environ.get("APPLE_BUILD_LEASE_ID"):
         parser.error("Use tools/first-run.sh to hold the build-protection lease.")
+    if args.new and args.profile:
+        parser.error("An installed profile can only reuse its existing --case.")
     identity = case_identity(str(uuid.uuid4()) if args.new else args.case)
     case_dir = ROOT / ".build/first-run" / identity["case"]
     manifest = case_dir / "case.json"
+    if args.profile:
+        profile_id = str(args.profile).upper()
+        profile_path = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles" / (profile_id + ".mobileprovision")
+        if not profile_path.is_file():
+            parser.error("Install the selected development profile in Xcode before using --profile.")
+        profile = plistlib.loads(command(["security", "cms", "-D", "-i", str(profile_path)], os.environ.copy()))
+        verify_profile(profile, identity, args.platform)
+        if profile["UUID"].upper() != profile_id:
+            parser.error("Installed provisioning profile UUID mismatch.")
     if args.new:
         case_dir.mkdir(parents=True, exist_ok=False)
         manifest.write_text(json.dumps(identity, indent=2) + "\n")
-    elif not manifest.is_file() or json.loads(manifest.read_text()) != identity:
+    elif manifest.exists():
+        if json.loads(manifest.read_text()) != identity:
+            parser.error("Mismatched first-run case manifest.")
+    elif args.profile:
+        case_dir.mkdir(parents=True, exist_ok=True)
+    else:
         parser.error("Unknown or mismatched case; use --new rather than adopting unverified storage.")
     evidence = case_dir / (args.platform + "-" + time.strftime("%Y%m%d-%H%M%S"))
     evidence.mkdir(exist_ok=False)
@@ -221,16 +262,24 @@ def main():
         ], environment).decode().rstrip("\0").split("\0")
         base = ["xcodebuild", "-project", "Plozz.xcodeproj", "-scheme", scheme, "-configuration", "Debug",
                 "-destination", destination, *package_args, "SWIFT_OPTIMIZATION_LEVEL=-O"]
+        if args.profile:
+            # Only the host needs the explicit CloudKit profile. Extensions have their own identities.
+            base += [f"PLOZZ_SIGNING_{scheme}=Manual", "CODE_SIGN_STYLE=$(PLOZZ_SIGNING_$(TARGET_NAME):default=Automatic)",
+                     f"PLOZZ_PROFILE_{scheme}={profile['Name']}", "PROVISIONING_PROFILE_SPECIFIER=$(PLOZZ_PROFILE_$(TARGET_NAME))"]
         rows = json.loads(command(base + ["-showBuildSettings", "-json"], environment, timeout=90))
         settings = next(row["buildSettings"] for row in rows if row.get("target") == scheme)
         app = Path(settings["CODESIGNING_FOLDER_PATH"])
-        authentication = signing_arguments(environment) if args.provisioning == "api" else []
-        command(base + ["-allowProvisioningUpdates", *authentication, "build"],
+        authentication = [] if args.profile else ["-allowProvisioningUpdates"]
+        if args.provisioning == "api":
+            authentication += signing_arguments(environment)
+        command(base + [*authentication, "build"],
                 environment, timeout=1200, output=evidence / "build.log")
         command(["codesign", "--verify", "--deep", "--strict", str(app)], environment)
         info = plistlib.loads((app / "Info.plist").read_bytes())
         signed = plistlib.loads(command(["codesign", "-d", "--entitlements", ":-", str(app)], environment))
         verify_identity(info, signed, identity, args.platform)
+        if args.profile and (app / "embedded.mobileprovision").read_bytes() != profile_path.read_bytes():
+            raise ValueError("Xcode did not embed the selected development profile.")
         expected_platform = "AppleTVOS" if args.platform == "tvos" else "iPhoneOS"
         if info.get("CFBundleSupportedPlatforms") != [expected_platform]:
             raise ValueError("Built app does not match the requested device platform.")

@@ -1,4 +1,5 @@
 """First-run builds must never inherit canonical storage, discovery, or signing."""
+import datetime
 import importlib.util
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ class FirstRunTests(unittest.TestCase):
         info = {
             "CFBundleIdentifier": identity["bundle"],
             "NSBonjourServices": [identity["pairingService"]],
-            "CFBundleURLTypes": [{"CFBundleURLSchemes": [identity["urlScheme"]]}],
+            "CFBundleURLTypes": [{"CFBundleURLSchemes": [identity["urlScheme"], identity["bundle"] + ".external-player"]}],
         }
         signed = MODULE.entitlements(identity, "tvos")
         signed.update({
@@ -76,10 +77,34 @@ class FirstRunTests(unittest.TestCase):
             {**info, "CFBundleIdentifier": "com.thatcube.Plozz"},
             {**info, "NSBonjourServices": [identity["pairingService"], "_plozz-pair._tcp"]},
             {**info, "CFBundleURLTypes": [{"CFBundleURLSchemes": ["plozz"]}]},
+            {**info, "CFBundleURLTypes": [{"CFBundleURLSchemes": [identity["urlScheme"], "com.thatcube.Plozz.external-player"]}]},
+            {**info, "CFBundleURLTypes": info["CFBundleURLTypes"] + [{"CFBundleURLSchemes": ["plozz"]}]},
         ]
         for variant in variants:
             with self.subTest(variant=variant), self.assertRaises(ValueError):
                 MODULE.verify_identity(variant, signed, identity, "tvos")
+
+    def test_installed_profile_must_authorize_this_case_and_platform(self):
+        identity, info, app = self.fixture()
+        signed = {**app, "com.apple.developer.icloud-container-environment": ["Production", "Development"]}
+        profile = {"Platform": ["tvOS"], "Entitlements": signed, "ExpirationDate": datetime.datetime(2099, 1, 1)}
+        MODULE.verify_profile(profile, identity, "tvos")
+        ios = {**profile, "Platform": ["iOS"], "Entitlements": {**signed, "com.apple.developer.icloud-services": "*"}}
+        MODULE.verify_profile(ios, identity, "ios")
+        with self.assertRaises(ValueError):
+            MODULE.verify_identity(info, {**app, "com.apple.developer.icloud-services": "*"}, identity, "ios")
+        for invalid in [
+            {**profile, "Platform": ["iOS"]},
+            {**profile, "ExpirationDate": datetime.datetime(2000, 1, 1)},
+            {**profile, "Entitlements": {**signed, "application-identifier": "TEAM.com.thatcube.Plozz"}},
+            {**profile, "Entitlements": {**signed, "get-task-allow": False}},
+            {**profile, "Entitlements": {**signed, "com.apple.developer.user-management": []}},
+            {**profile, "Entitlements": {**signed, "com.apple.developer.icloud-services": []}},
+            {**profile, "Entitlements": {**signed, "com.apple.developer.icloud-container-identifiers": ["iCloud.com.thatcube.Plozz"]}},
+            {**profile, "Entitlements": {**signed, "com.apple.developer.icloud-container-environment": ["Production"]}},
+        ]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                MODULE.verify_profile(invalid, identity, "tvos")
 
     def test_provisioning_config_is_parsed_as_data_not_executed(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(MODULE, "ROOT", Path(directory)):

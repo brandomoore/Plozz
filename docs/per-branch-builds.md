@@ -40,6 +40,21 @@ Xcode supplies provisioning by default;
 `--provisioning api` uses `ASC_KEY_PATH`, `ASC_KEY_ID` and `ASC_ISSUER_ID`.
 Don't strip iCloud or substitute the regular container to get past a failure.
 
+If automatic provisioning fails for an existing test App ID, install its
+Apple development profile for each platform in Xcode. Each must cover the
+target device and the dedicated first-run container. Use the profile UUID,
+not the device ID, with the matching case:
+
+```sh
+tools/first-run.sh --case "$CASE" --platform tvos --profile "$TV_PROFILE_UUID"
+tools/first-run.sh --case "$CASE" --platform ios --profile "$IPAD_PROFILE_UUID"
+```
+
+This signs the host without requesting provisioning updates. The extension
+still needs its own eligible local profile. The runner verifies the embedded
+profile and both signed bundles. An installed profile can identify a case
+when the local manifest is missing, but cannot create an empty case.
+
 On the first device, check `first-run-cloud.json` beside the sync ledger in
 `PlozzSync`. Match the case and `iCloud.com.thatcube.Plozz.FirstRun`. An empty
 cloud check needs `fetchSucceeded: true` and `recordsBeforeInitialPublish: 0`.
