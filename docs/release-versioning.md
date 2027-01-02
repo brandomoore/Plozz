@@ -24,8 +24,13 @@ get a newer one approved for both. A build bump can't reopen a series.
 
 Use viewer-facing language, not internal provider names or commit subjects.
 Unscoped notes cover tvOS and iOS/iPadOS. Scope individual items with
-`"platforms": ["tvOS"]` or `["iOS"]`. Use a separate Mac entry with
-`["macOS"]` on every item. Omit `featuredContent` unless the update needs
+`"platforms": ["tvOS"]` or `["iOS"]`. For a Mac-only build use `["macOS"]`
+on every item. For a Mac companion to a published paired build, preserve
+its ID, date, paired notes and `marketingVersion`. Add `macMarketingVersion`
+for the distinct Mac series and scope the Mac items explicitly. Use
+`--platform macOS` for identity and validation. The original tag stays fixed;
+`<id>-mac` pins the Mac source and both downloads attach to the original release.
+Omit `featuredContent` unless the update needs
 the typed `discord` card. Don't inject URLs or markup.
 
 Export `PLOZZ_RELEASE_ID` with the selected catalog ID. Review the exact rendering

@@ -10,7 +10,7 @@ import sys
 
 ROAD = runpy.run_path(str(Path(__file__).with_name("discord-roadmap.py")))
 ANN, BRIDGE = ROAD["ANN"], ROAD["BRIDGE"]
-# The Mac app isn't on the App Store yet.
+# The paired platforms are required even before the first Mac approval.
 REQUIRED = {"TV_OS", "IOS"}
 RELEASES = f"/repos/{BRIDGE.REPO}/releases"
 START, END = "<!-- plozz-app-store:start -->", "<!-- plozz-app-store:end -->"
@@ -18,13 +18,15 @@ START, END = "<!-- plozz-app-store:start -->", "<!-- plozz-app-store:end -->"
 
 def store_block(entries):
     first = entries[0]
-    lines = [START, f"App Store version **{first['marketing']}**, build **{first['build']}**."]
+    versions = {row["marketing"] for row in entries}
+    lines = [START, f"App Store version **{first['marketing']}**, build **{first['build']}**."
+             if len(versions) == 1 else f"App Store build **{first['build']}**."]
     by_note = {}
     for row in entries:
         platform, = row["platforms"]
-        by_note.setdefault(row["notes"].strip(), []).append(ANN.PLATFORMS[platform])
-    for note, names in by_note.items():
-        lines += ["", "**" + " and ".join(names) + "**"]
+        by_note.setdefault((row["marketing"], row["notes"].strip()), []).append(ANN.PLATFORMS[platform])
+    for (version, note), names in by_note.items():
+        lines += ["", "**" + " and ".join(names) + "**" + (f" ({version})" if len(versions) > 1 else "")]
         if note:
             if START in note or END in note:
                 raise BRIDGE.BridgeError("Unexpected release marker in Apple's notes.")

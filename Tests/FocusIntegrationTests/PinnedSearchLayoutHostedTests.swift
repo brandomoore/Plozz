@@ -105,10 +105,10 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let fixture = try await makeFixture()
         defer { fixture.close() }
         fixture.model.path.append(1)
-        try await waitFor { fixture.model.detailView?.window === fixture.window }
+        try await waitForDetail(in: fixture)
         fixture.model.submittedTerm = "A different title"
         XCTAssertEqual(fixture.model.search.query, "Movie")
-        fixture.model.path.removeLast()
+        try await returnToSearch(in: fixture)
         try await waitFor {
             fixture.model.submittedTerm == nil && self.searchBar(in: fixture.window)?.text == "A different title"
         }
@@ -171,9 +171,26 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let bar = try XCTUnwrap(searchBar(in: fixture.window))
         XCTAssertFalse(bar.showsScopeBar)
         try XCTUnwrap(movieCard(fixture.window)).sendActions(for: .primaryActionTriggered)
-        try await waitFor { fixture.model.detailView?.window === fixture.window }
-        fixture.model.path.removeLast()
+        try await waitForDetail(in: fixture)
+        try await returnToSearch(in: fixture)
         try await waitFor { self.searchBar(in: fixture.window)?.text == "Pixar" }
+    }
+
+    private func waitForDetail(in fixture: Fixture) async throws {
+        let navigation = try XCTUnwrap(navigationController(in: fixture.host))
+        try await waitFor {
+            navigation.viewControllers.count == 2 && navigation.transitionCoordinator == nil
+                && fixture.model.detailView?.window === fixture.window
+        }
+    }
+
+    private func returnToSearch(in fixture: Fixture) async throws {
+        let navigation = try XCTUnwrap(navigationController(in: fixture.host))
+        fixture.model.path.removeLast()
+        try await waitFor {
+            navigation.viewControllers.count == 1 && navigation.transitionCoordinator == nil
+                && fixture.model.detailView?.window == nil
+        }
     }
 
     func testSearchHeaderDoesNotMoveTheNavigationContainerWhenChromeHides() async throws {

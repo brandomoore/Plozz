@@ -287,11 +287,11 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         await engine.seek(to: 6.5)
         try await waitUntil { model.primary.map(\.text) == ["Repeated"] }
         let item = try XCTUnwrap(engine.underlyingPlayer?.currentItem)
-        for pass in 1...3 {
+        for attempt in 1...3 {
             engine.selectSubtitleTrack(nil)
             try await waitUntil { cues.isEmpty && model.primary.isEmpty }
             engine.selectSubtitleTrack(track)
-            try await waitUntil(detail: "Reselection \(pass), playhead \(engine.currentTime), cue starts \(cues.map(\.start))") {
+            try await waitUntil(detail: "Reselection \(attempt), time \(engine.currentTime), cue ranges \(cues.map { [$0.start, $0.end] })") {
                 model.primary.map(\.text) == ["Repeated"]
             }
             XCTAssertTrue(engine.underlyingPlayer?.currentItem === item)
@@ -958,14 +958,14 @@ final class NativeSubtitlePresentationTests: XCTestCase {
             }
             await engine.load(request: playback, startPosition: 0)
             let surface = try XCTUnwrap(engine.makeVideoOutputView() as? PlayerLayerView)
+            var presentedItem: AVPlayerItem?
             try await waitUntil(timeout: 30) {
-                surface.playerLayer.isReadyForDisplay && engine.currentTime > 0.1
+                guard surface.playerLayer.isReadyForDisplay, engine.currentTime > 0.1 else { return false }
+                presentedItem = surface.playerLayer.player?.currentItem
+                return presentedItem != nil
             }
-            let item = try XCTUnwrap(
-                surface.playerLayer.isReadyForDisplay && engine.currentTime > 0.1
-                    ? engine.underlyingPlayer?.currentItem : nil,
-                "The direct MP4 fixture must present frames before seeking"
-            )
+            let item = try XCTUnwrap(presentedItem, "The direct MP4 must present frames before seeking (\(codec) sidecar)")
+            XCTAssertIdentical(item, engine.underlyingPlayer?.currentItem)
             engine.pause()
             await engine.seek(to: 1.5)
             XCTAssertEqual((item.asset as? AVURLAsset)?.url, videoURL)
@@ -1071,15 +1071,16 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         model.beginLiveFeed(permitsTimingOffsets: false)
         var cues: [SubtitleCue] = []
         var reselectionUpdates: [[SubtitleCue]]?
+        var retiringOutput: AVPlayerItemLegibleOutput?
         let started = ContinuousClock.now
         var phase = "initial load"
         var cueHistory: [String] = []
         engine.onSubtitleCues = { [weak engine] in
             cues = $0
             model.updateLiveCues($0)
-            reselectionUpdates?.append($0)
             let outputs = engine?.underlyingPlayer?.currentItem?.outputs
                 .compactMap { $0 as? AVPlayerItemLegibleOutput } ?? []
+            if retiringOutput == nil || outputs.first !== retiringOutput { reselectionUpdates?.append($0) }
             cueHistory.append(
                 "\(started.duration(to: .now)) \(phase): time=\(engine?.subtitlePresentationTime ?? .nan), "
                     + "outputs=\(outputs.map { "\(ObjectIdentifier($0))/suppressed=\($0.suppressesPlayerRendering)" }), "
@@ -1130,6 +1131,8 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         XCTAssertTrue(engine.underlyingPlayer?.currentItem === item)
         let alternateOption = try XCTUnwrap(item.currentMediaSelection.selectedMediaOption(in: group))
         phase = "engine selects Full"
+        retiringOutput = try XCTUnwrap(item.outputs.compactMap { $0 as? AVPlayerItemLegibleOutput }.first)
+        reselectionUpdates = []
         engine.selectSubtitleTrack(full)
         try await waitUntil(
             detail: "After reselecting Full: visible=\(model.primary.compactMap(\.text)), "
@@ -1139,6 +1142,9 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         ) {
             return model.primary.compactMap(\.text) == ["Alpha", "Bravo"]
         }
+        XCTAssertFalse(reselectionUpdates?.joined().contains { $0.text == "Alternate" } == true,
+                       "Switching back to Full must not republish Alternate captions.")
+        retiringOutput = nil
         reselectionUpdates = []
         for _ in 0..<3 {
             let previousOutput = try XCTUnwrap(item.outputs.compactMap { $0 as? AVPlayerItemLegibleOutput }.first)
@@ -1517,7 +1523,8 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         _ condition: () -> Bool
     ) async throws {
         let deadline = ContinuousClock.now + .seconds(timeout)
-        while !condition(), ContinuousClock.now < deadline {
+        while ContinuousClock.now < deadline {
+            if condition() { return }
             try await Task.sleep(for: .milliseconds(5))
         }
         XCTAssertTrue(condition(), "Native subtitle presentation did not settle. \(detail())", file: file, line: line)

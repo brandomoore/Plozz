@@ -1279,11 +1279,16 @@ public final class NativeVideoEngine: VideoEngine {
             }
             let retiresEmbedded = current?.mediaSubTypes.contains(NSNumber(value: kCMSubtitleFormatType_3GText)) == true
             if retiresEmbedded {
-                // tvOS 27's tx3g decoder can retain a removed output. Switch HLS
-                // directly instead: passing through Off can lose paused cues.
+                // tvOS 27's tx3g decoder can retain a removed output.
                 item.select(nil, in: group)
                 await Task.yield()
                 guard !Task.isCancelled, self.player?.currentItem === item else { return }
+            } else if let option, current != nil {
+                // Attaching to the outgoing HLS rendition can replay its paused
+                // cue and then flush without delivering the replacement.
+                item.select(option, in: group)
+                self.nativeSubtitleOutput?.select(enabled: true, option: option)
+                return
             }
             self.nativeSubtitleOutput?.select(enabled: option != nil, option: option)
             if !retiresEmbedded || option != nil { item.select(option, in: group) }

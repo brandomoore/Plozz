@@ -172,10 +172,12 @@ uses `TEST_RUNNER_PLOZZ_CROP_MKV` for a square-pixel file with crop flags.
 Keep the output when reselecting the active track. On a switch, remove the
 old output before registering its replacement. Overlapping registrations
 can lose paused cues. For an active embedded `tx3g` track, deselect and yield
-first or tvOS 27 can keep the removed output. Switch HLS tracks directly:
+first or tvOS 27 can keep the removed output. Switch HLS tracks directly
+before attaching the next output. Otherwise it can replay the old track;
 an intermediate Off can lose paused cues.
 
-A native selection read can block. A timeout means unknown, not Off, and
+A native selection read can block. If both readers are busy, wait for a free
+reader within the original deadline. A timeout means unknown, not Off, and
 does not free the reader until the native call returns. Clear text style
 rules with `[]`, not `nil`; MediaToolbox can receive a null array during a
 live caption handoff.

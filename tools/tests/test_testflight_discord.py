@@ -328,6 +328,22 @@ class RoadmapLinkTests(unittest.TestCase):
 
 
 class ReleaseIdentityTests(unittest.TestCase):
+    def test_mac_companion_reads_its_own_tag_but_links_the_original_release(self):
+        catalog = catalog_fixture()
+        catalog["releases"][0]["macMarketingVersion"] = "2026.9.28"
+        catalog["releases"][0]["sections"][0]["items"].append({"text": "Desktop.", "platforms": ["macOS"]})
+        github = github_fixture(catalog)
+        mac = build("MAC_OS")
+        mac[1][0]["attributes"]["version"] = "2026.9.28"
+        discord = Discord()
+        sync(discord, Apple(build("IOS"), mac), github=github, catalog=catalog)
+        self.assertEqual([c.kwargs["query"]["ref"] for c in github.call.call_args_list],
+                         ["refs/tags/release/056", "refs/tags/release/056-mac"])
+        paired, desktop = [m["embeds"][0]["description"] for m in discord.messages]
+        self.assertNotIn("Desktop.", paired)
+        self.assertIn("Desktop.", desktop)
+        self.assertIn("/releases/tag/release/056)", desktop)
+
     def test_published_tag_supplies_date_when_main_catalog_lacks_build(self):
         discord = Discord()
         github = github_fixture(catalog_fixture(57, "2026.10.17", "2026-10-17"))

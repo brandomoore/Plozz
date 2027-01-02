@@ -52,7 +52,14 @@ elif [[ $# == 1 && "$1" == --distribution ]]; then
     [[ "$PLOZZ_RELEASE_ID" =~ ^release/[0-9]{3,4}(\.[0-9]{1,2}){0,2}$ ]] || {
         echo 'Expected a release tag such as release/080.1' >&2; exit 1;
     }
-    apple_source="$(git rev-parse --verify "refs/tags/$PLOZZ_RELEASE_ID^{commit}")" || {
+    export PLOZZ_RELEASE_PLATFORM=macOS
+    source_tag="$(python3 - "$PLOZZ_BUILD_NUMBER" <<'PY'
+import runpy, sys
+tool = runpy.run_path("tools/release-notes.py")
+print(tool["source_tag"](tool["load_catalog"](tool["DEFAULT_CATALOG"]), sys.argv[1], "macOS"))
+PY
+)"
+    apple_source="$(git rev-parse --verify "refs/tags/$source_tag^{commit}")" || {
         echo 'Fetch the Mac Apple release tag before building direct updates.' >&2; exit 1;
     }
     [[ "$apple_source" == "$(git rev-parse HEAD)" ]] || {
@@ -100,7 +107,7 @@ if release_id := os.environ.get("PLOZZ_RELEASE_ID"):
 for release in direct["releases"]:
     if release["id"] == "release/080" and sys.argv[2] != "x86_64":
         continue
-    original = tool["selected_release"](catalog, release["id"], release["marketingVersion"], release["build"])
+    original = tool["selected_release"](catalog, release["id"], release["marketingVersion"], release["build"], "macOS")
     if original["version"] != release["version"]:
         raise SystemExit("Direct and TestFlight public versions differ")
     original["sections"] = release["sections"]

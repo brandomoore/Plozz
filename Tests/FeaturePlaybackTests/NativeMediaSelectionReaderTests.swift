@@ -42,6 +42,39 @@ final class NativeMediaSelectionReaderTests: XCTestCase {
         await fulfillment(of: [finished], timeout: 3)
     }
 
+    func testSelectionSurvivesBriefContentionFromOtherReads() async {
+        let reader = NativeMediaSelectionReader()
+        let release = DispatchSemaphore(value: 0)
+        let busy = expectation(description: "both readers occupied")
+        busy.expectedFulfillmentCount = 2
+        let reads = (0..<2).map { _ in
+            Task {
+                await reader.read(timeout: 2) {
+                    busy.fulfill()
+                    release.wait()
+                    return .init(option: nil)
+                }
+            }
+        }
+        await fulfillment(of: [busy], timeout: 3)
+        for read in reads {
+            read.cancel()
+            let result = await read.value
+            XCTAssertNil(result)
+        }
+        let expired = await reader.read(timeout: 0.01) {
+            XCTFail("An expired request must not run when a reader becomes free.")
+            return .init(option: nil)
+        }
+        XCTAssertNil(expired)
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(5)) {
+            release.signal()
+            release.signal()
+        }
+        let result = await reader.read(timeout: 0.5) { .init(option: nil) }
+        XCTAssertNotNil(result)
+    }
+
     func testCancellationDiscardsTheLateResult() async {
         let reader = NativeMediaSelectionReader()
         let release = DispatchSemaphore(value: 0)
