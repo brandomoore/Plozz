@@ -15,6 +15,13 @@ def existing(build, number, *, beta=False, body="Existing notes", draft=False):
 
 
 class StoreReleaseTests(unittest.TestCase):
+    def test_shared_build_labels_each_apple_series(self):
+        rows = [live("IOS", "76"), live("TV_OS", "76"), dict(live("MAC_OS", "76"), marketing="2026.11.27")]
+        writes, _ = SYNC["plan"](rows, [existing("76", 1, beta=True)], "release/075")
+        body = writes[0][2]["body"]
+        self.assertIn("**Mac** (2026.11.27)", body)
+        self.assertIn("**Apple TV** (2026.11.23)", body)
+
     def test_promotes_only_public_builds_and_creates_missing_tv_hotfix(self):
         mobile, tv = live("IOS", "75"), live("TV_OS", "75.1")
         releases = [existing("75", 1, beta=True), existing("76", 2, beta=True)]

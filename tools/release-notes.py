@@ -23,7 +23,9 @@ def fail(message: str) -> None:
     raise ValueError(message)
 
 
-def marketing_version(release: dict[str, Any]) -> str:
+def marketing_version(release: dict[str, Any], platform: str | None = None) -> str:
+    if platform == "macOS" and "macMarketingVersion" in release:
+        return release["macMarketingVersion"]
     return release.get("marketingVersion", release["version"])
 
 
@@ -40,6 +42,15 @@ def release_tag(build: int | str) -> str:
     build_parts(build)
     parts = str(build).split(".")
     return "release/" + ".".join([f"{int(parts[0]):03d}", *parts[1:]])
+
+
+def source_tag(catalog: dict[str, Any], build: int | str, platform: str | None) -> str:
+    tag = release_tag(build)
+    if platform == "macOS" and any(
+        entry["id"] == tag and "macMarketingVersion" in entry for entry in catalog["releases"]
+    ):
+        return tag + "-mac"
+    return tag
 
 
 def version_parts(value: Any, counts: tuple[int, ...]) -> tuple[int, ...]:
@@ -112,7 +123,7 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
         if previous_build is not None and build_tuple >= previous_build:
             fail("releases must be sorted by descending build")
         version_tuple = version_parts(version, (3,))
-        apple_version = version_parts(marketing_version(release), (3,))
+        version_parts(marketing_version(release), (3,))
         if "marketingVersion" in release:
             if version != ".".join(map(str, version_tuple)):
                 fail(f"{release_id} has an invalid release date version")
@@ -147,7 +158,12 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
             for _, platforms in normalized:
                 trains.update("macOS" if platform == "macOS" else "paired" for platform in platforms or DEFAULT_PLATFORMS)
 
+        if "macMarketingVersion" in release and (
+            trains != {"macOS", "paired"} or release["macMarketingVersion"] == marketing_version(release)
+        ):
+            fail(f"{release_id} needs distinct paired and Mac versions and notes")
         for train in trains:
+            apple_version = version_parts(marketing_version(release, train), (3,))
             if train in previous_versions and (apple_version, version_tuple) > previous_versions[train]:
                 fail(f"{train} releases must be sorted newest first by Apple version and release date")
             previous_versions[train] = apple_version, version_tuple
@@ -164,6 +180,7 @@ def selected_release(
     release_id: str,
     version: str | None,
     build: int | str | None,
+    platform: str | None = None,
 ) -> dict[str, Any]:
     release = next(
         (entry for entry in catalog["releases"] if entry["id"] == release_id),
@@ -171,9 +188,9 @@ def selected_release(
     )
     if release is None:
         fail(f"release id {release_id} is not in the catalog")
-    if version is not None and marketing_version(release) != version:
+    if version is not None and marketing_version(release, platform) != version:
         fail(
-            f"{release_id} uses Apple version {marketing_version(release)}, "
+            f"{release_id} uses Apple version {marketing_version(release, platform)}, "
             f"but the build is Apple version {version}"
         )
     if build is not None and str(release["build"]) != str(build):
@@ -185,14 +202,15 @@ def selected_release(
 
 
 def build_identity(
-    catalog: dict[str, Any], release_id: str | None, version: str | None, build: int | str | None
+    catalog: dict[str, Any], release_id: str | None, version: str | None, build: int | str | None,
+    platform: str | None = None,
 ) -> dict[str, str]:
     if not catalog["releases"]:
         fail("A committed release is required to determine the stable Apple version")
     if release_id:
-        release = selected_release(catalog, release_id, version, build)
+        release = selected_release(catalog, release_id, version, build, platform)
         return {
-            "marketingVersion": marketing_version(release),
+            "marketingVersion": marketing_version(release, platform),
             "releaseVersion": release["version"],
             "releaseID": release["id"],
         }
@@ -238,6 +256,7 @@ def parser() -> argparse.ArgumentParser:
     validate.add_argument("--release-id")
     validate.add_argument("--version", help="Expected Apple marketing version")
     validate.add_argument("--build")
+    validate.add_argument("--platform", choices=PLATFORMS)
 
     render_command = subparsers.add_parser("render")
     render_command.add_argument("--release-id", required=True)
@@ -247,6 +266,7 @@ def parser() -> argparse.ArgumentParser:
     identity.add_argument("--release-id")
     identity.add_argument("--version", help="Explicit Apple marketing version override")
     identity.add_argument("--build")
+    identity.add_argument("--platform", choices=PLATFORMS)
     next_version = subparsers.add_parser("next-version")
     next_version.add_argument("--date", type=date.fromisoformat, default=date.today())
     return result
@@ -263,6 +283,7 @@ def main() -> int:
                     args.release_id,
                     args.version,
                     args.build,
+                    args.platform,
                 )
                 print(
                     f"Validated {release['id']} "
@@ -271,7 +292,7 @@ def main() -> int:
             else:
                 print(f"Validated {len(catalog['releases'])} releases")
         elif args.command == "identity":
-            print(json.dumps(build_identity(catalog, args.release_id, args.version, args.build)))
+            print(json.dumps(build_identity(catalog, args.release_id, args.version, args.build, args.platform)))
         elif args.command == "next-version":
             print(next_release_version(catalog, args.date))
         else:

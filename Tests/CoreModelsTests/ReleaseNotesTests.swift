@@ -129,6 +129,15 @@ final class ReleaseNotesTests: XCTestCase {
         let paired = revisedRelease(45, version: "2026.9.29")
         let update = revisedRelease(47, version: "2026.9.29")
         XCTAssertNoThrow(try ReleaseNotesCatalog(releases: [update, mac, paired]))
+        let companion = ReleaseNotesRelease(
+            id: update.id, version: update.version, build: update.build, releasedAt: update.releasedAt,
+            sections: [.init(category: .new, items: [.init(text: "Shared", platforms: [.macOS, .iOS])])],
+            marketingVersion: update.appleVersion, macMarketingVersion: mac.appleVersion
+        )
+        let catalog = try ReleaseNotesCatalog(releases: [companion, mac, paired])
+        let decoded = try ReleaseNotesCatalog(data: JSONEncoder().encode(catalog))
+        XCTAssertEqual(decoded.versionGroups(platform: .macOS).first?.sections.first?.items.map(\.text), ["Shared", "Mac only"])
+        XCTAssertEqual(decoded.versionGroups(platform: .iOS).first?.sections.first?.items.first?.text, "Shared")
         let rollback = revisedRelease(47, version: "2026.9.29", marketingVersion: "2026.9.24")
         XCTAssertThrowsError(try ReleaseNotesCatalog(releases: [rollback, mac, paired])) {
             XCTAssertEqual($0 as? ReleaseNotesCatalogError, .versionsNotNewestFirst)

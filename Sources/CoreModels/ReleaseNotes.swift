@@ -97,6 +97,7 @@ public struct ReleaseNotesRelease: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let version: String
     public let marketingVersion: String?
+    public let macMarketingVersion: String?
     public let build: ReleaseBuildNumber
     public let releasedAt: String
     public let sections: [ReleaseNotesSection]
@@ -109,6 +110,7 @@ public struct ReleaseNotesRelease: Codable, Equatable, Identifiable, Sendable {
         releasedAt: String,
         sections: [ReleaseNotesSection],
         marketingVersion: String? = nil,
+        macMarketingVersion: String? = nil,
         featuredContent: ReleaseNotesFeaturedContent? = nil
     ) {
         self.id = id
@@ -117,6 +119,7 @@ public struct ReleaseNotesRelease: Codable, Equatable, Identifiable, Sendable {
         self.releasedAt = releasedAt
         self.sections = sections
         self.marketingVersion = marketingVersion
+        self.macMarketingVersion = macMarketingVersion
         self.featuredContent = featuredContent
     }
 
@@ -313,11 +316,13 @@ public struct ReleaseNotesCatalog: Codable, Equatable, Sendable {
             else {
                 throw ReleaseNotesCatalogError.invalidVersion(release.version)
             }
-            let appleParts = release.appleVersion.split(separator: ".", omittingEmptySubsequences: false)
-            guard appleParts.count == 3, appleParts.allSatisfy({
-                !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber })
-            }) else {
-                throw ReleaseNotesCatalogError.invalidMarketingVersion(release.appleVersion)
+            for version in [release.appleVersion, release.macMarketingVersion].compactMap({ $0 }) {
+                let appleParts = version.split(separator: ".", omittingEmptySubsequences: false)
+                guard appleParts.count == 3, appleParts.allSatisfy({
+                    !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber })
+                }) else {
+                    throw ReleaseNotesCatalogError.invalidMarketingVersion(version)
+                }
             }
             if release.marketingVersion != nil {
                 let numbers = versionParts.compactMap { Int($0) }
@@ -398,12 +403,13 @@ public struct ReleaseNotesCatalog: Codable, Equatable, Sendable {
         enum Train { case iOSAndTVOS, mac }
         var previous: [Train: (apple: [Int], date: [Int])] = [:]
         for release in releases {
-            let apple = release.appleVersion.split(separator: ".").compactMap { Int($0) }
             let date = release.version.split(separator: ".").compactMap { Int($0) }
             let trains = Set(release.sections.flatMap(\.items).flatMap { item in
                 (item.platforms ?? [.iOS, .tvOS]).map { $0 == .macOS ? Train.mac : .iOSAndTVOS }
             })
             for train in trains {
+                let version = train == .mac ? release.macMarketingVersion ?? release.appleVersion : release.appleVersion
+                let apple = version.split(separator: ".").compactMap { Int($0) }
                 if let newer = previous[train],
                    newer.apple.lexicographicallyPrecedes(apple)
                     || (newer.apple == apple && newer.date.lexicographicallyPrecedes(date)) {

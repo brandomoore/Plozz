@@ -296,6 +296,9 @@ if [ -n "$release_channel" ] && [ -z "$release_id" ]; then
 fi
 if [ -n "$release_id" ]; then
   set -- "$@" --release-id "$release_id" --build "$build"
+  if [ -n "${PLOZZ_RELEASE_PLATFORM:-}" ]; then
+    set -- "$@" --platform "$PLOZZ_RELEASE_PLATFORM"
+  fi
 fi
 if [ -n "${PLOZZ_MARKETING_VERSION:-}" ]; then
   set -- "$@" --version "$PLOZZ_MARKETING_VERSION"

@@ -160,11 +160,13 @@ def lint_declarations(base, head):
 
 def verified_release_source(release):
     tag = NOTES.release_tag(release["build"])
-    source = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+    platform = "macOS" if release["platforms"] == {"MAC_OS"} else None
+    source_tag = NOTES.source_tag(NOTES.load_catalog(NOTES.DEFAULT_CATALOG), release["build"], platform) if platform else tag
+    source = git("rev-parse", "--verify", f"refs/tags/{source_tag}^{{commit}}")
     if not re.fullmatch(r"[0-9a-f]{40}", source):
         raise Error("A release tag has an invalid source commit.")
     catalog = NOTES.validate_catalog(json.loads(git("show", f"{source}:App/Resources/ReleaseNotes.json")))
-    entry = NOTES.selected_release(catalog, tag, release["marketing"], release["build"])
+    entry = NOTES.selected_release(catalog, tag, release["marketing"], release["build"], platform)
     return {**release, "source": source, "tag": tag, "version": entry["version"]}
 
 

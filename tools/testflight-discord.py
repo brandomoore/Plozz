@@ -229,9 +229,11 @@ def announcement_catalog(release, catalog, github_releases, github):
     if published_release(release["build"], github_releases) is None:
         return catalog
     tag = NOTES.release_tag(release["build"])
+    platform = "macOS" if release["platforms"] == {"MAC_OS"} else None
+    source = NOTES.source_tag(catalog, release["build"], platform)
     response = github.call(
         "GET", f"/repos/{BRIDGE.REPO}/contents/App/Resources/ReleaseNotes.json",
-        query={"ref": f"refs/tags/{tag}"},
+        query={"ref": f"refs/tags/{source}"},
     )
     if (
         not isinstance(response, dict) or response.get("type") != "file"
@@ -241,7 +243,7 @@ def announcement_catalog(release, catalog, github_releases, github):
     try:
         content = base64.b64decode("".join(response["content"].split()), validate=True)
         tagged = NOTES.validate_catalog(json.loads(content.decode("utf-8")))
-        entry = NOTES.selected_release(tagged, tag, release["marketing"], None)
+        entry = NOTES.selected_release(tagged, tag, release["marketing"], None, platform)
         if NOTES.build_parts(entry["build"]) != NOTES.build_parts(release["build"]):
             raise ValueError("Tagged build does not match TestFlight.")
     except (ValueError, KeyError, TypeError):
@@ -289,7 +291,7 @@ def announcement(release, catalog, github_releases, *, roadmap_enabled=False):
     entries = [
         entry for entry in catalog["releases"]
         if NOTES.build_parts(entry["build"]) == NOTES.build_parts(build)
-        and NOTES.marketing_version(entry) == marketing
+        and NOTES.marketing_version(entry, "macOS" if release["platforms"] == {"MAC_OS"} else None) == marketing
     ]
     label = f"{entries[0]['version']} ({build})" if entries else f"build {build}"
     tag = NOTES.release_tag(build)
