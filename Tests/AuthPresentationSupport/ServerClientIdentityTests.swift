@@ -61,7 +61,11 @@ final class ServerClientIdentityTests: XCTestCase {
             let requests = await http.requests
             for path in ["/Users/AuthenticateByName", "/Sessions/Playing"] {
                 let header = try XCTUnwrap(requests.first { $0.path == path }?.headers["Authorization"])
-                XCTAssertTrue(header.contains("Client=\"\(expectedClient)\""))
+                if kind == .emby, path == "/Sessions/Playing" {
+                    XCTAssertFalse(header.contains("Client="), "Naming the app splits Emby playback from its control socket.")
+                } else {
+                    XCTAssertTrue(header.contains("Client=\"\(expectedClient)\""))
+                }
                 let device = try XCTUnwrap(header.components(separatedBy: "Device=\"").dropFirst().first?
                     .prefix(while: { $0 != "\"" }).removingPercentEncoding)
                 XCTAssertTrue(device.contains(DeviceDisplayName.serverName))
