@@ -2,6 +2,42 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/082.8",
+      "version": "2027.1.2",
+      "marketingVersion": "2026.12.23",
+      "build": "82.8",
+      "releasedAt": "2027-01-02",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Control video playback in Plozz from Jellyfin, Emby, Plex or Silo."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Continue Watching and Upcoming show results sooner while large Trakt histories load.",
+            "Upcoming keeps your saved dates visible while it refreshes.",
+            "Network shares scan faster and Home loads sooner when you reopen a large library.",
+            "Live TV starts more smoothly on channels that support rewind.",
+            "Animated subtitles follow the picture more closely and stay clear of Up Next."
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Up Next takes priority at the credits without Skip Credits flashing first or appearing alongside it.",
+            "Videos converted by your server are less likely to freeze after seeking or resuming.",
+            "Volume Boost stays on after seeking in HLS video.",
+            "Xtream channels sort by their channel numbers instead of alphabetically.",
+            {"text": "On iPhone and iPad, playback controls stay visible while you choose an AirPlay device.", "platforms": ["iOS"]},
+            {"text": "On Apple TV, focus starts on Home instead of jumping to the sidebar.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/082.7",
       "version": "2027.1.1",
       "marketingVersion": "2026.12.27",
