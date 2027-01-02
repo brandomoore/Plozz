@@ -3,9 +3,7 @@ import AVFoundation
 import CoreNetworking
 import UIKit
 
-/// On tvOS the player layer and a timed caption layer can choose different refreshes for the
-/// same PTS. During animation, present AVPlayer's own decoded buffers on the same kind of
-/// layer as the captions. Leave the player underneath for startup, stalls and unavailable frames.
+/// Equal timestamps on player and sample layers can land on different tvOS refreshes.
 @MainActor
 final class TimedSubtitlePicture {
     let item: AVPlayerItem

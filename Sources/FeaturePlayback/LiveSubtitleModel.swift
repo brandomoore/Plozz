@@ -302,7 +302,7 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
     }
 
     func scheduleDecoded(_ model: LiveSubtitleModel, engine: any VideoEngine) -> Bool {
-        guard model.canScheduleDecoded, let layout = bitmapLayout, !bounds.isEmpty,
+        guard model.canScheduleDecoded, var layout = bitmapLayout, !bounds.isEmpty,
               let clock = engine.decodedSubtitleClock, clock.timebase != nil else { return stopDecoded() }
         let now = clock.seconds
         let pictures = engine.decodedSubtitlePictures(from: now, through: now + 0.2)
@@ -310,6 +310,13 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
               let first = changes.first else { return stopDecoded() }
         if layout.style.positionReference != .screen, changes.contains(where: { $0.cues.first?.text != nil }) {
             return stopDecoded()
+        }
+        if layout.style.positionReference == .screen {
+            layout.activePictureRect = nil
+            if !changes.contains(where: { $0.cues.contains(where: \.isImage) }) {
+                layout.videoRect = nil
+                layout.sourceAspectRatio = nil
+            }
         }
         if decoded.isEmpty, changes.count == 1, first.cues.isEmpty { return false }
         while decoded.count > 1, decoded[1].start <= first.start { decoded.removeFirst() }

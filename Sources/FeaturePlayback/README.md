@@ -141,6 +141,9 @@ dialogue lines use the picture's paired deadline on AVPlayer or the software
 renderer. For millisecond software video, keep the original timestamp for
 cue selection but follow the renderer's even frame spacing for presentation.
 Limit scheduling to known pictures when the queue runs short.
+When a late or revised ASS packet overlaps prepared pictures, replay from
+the current picture. Screen-relative dialogue keeps its queued pixels
+when letterbox detection changes, but moves when controls require it.
 A transparent sample layer shares the video timebase. On Apple TV, rapid
 caption changes over normal-speed, uncropped SDR loopback video can also
 present AVPlayer's decoded frames on that clock. No second player or source

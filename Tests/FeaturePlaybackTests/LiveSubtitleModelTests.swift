@@ -208,6 +208,17 @@ final class LiveSubtitleModelTests: XCTestCase {
             return position.cgPointValue.y + size.cgRectValue.height
         }
         let resting = try bottom()
+        let slot = try XCTUnwrap(surface.sublayers?.first)
+        func currentInk() throws -> AnyObject {
+            let animation = try XCTUnwrap(slot.animation(forKey: "contents") as? CAKeyframeAnimation)
+            return try XCTUnwrap(animation.values?.first) as AnyObject
+        }
+        let ink = try currentInk()
+        view.bitmapLayout?.activePictureRect = view.bounds.insetBy(dx: 0, dy: 70)
+        view.bitmapLayout?.videoRect = view.bounds.insetBy(dx: 0, dy: 50)
+        view.bitmapLayout?.sourceAspectRatio = 2.39
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        XCTAssertTrue(try currentInk() === ink, "Letterbox detection must not replace a screen-relative dialogue sample.")
         let card = CGRect(x: 0, y: 460, width: 800, height: 120)
         view.bitmapLayout?.controls = [card]
         XCTAssertTrue(view.scheduleDecoded(model, engine: engine))

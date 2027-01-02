@@ -2496,7 +2496,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             let now = clock.seconds
             // The software clock can run below zero while the renderer holds the opening picture.
             if let frame = pictures.frame(at: now, lookahead: software ? max(ahead, -now) : ahead) {
-                assRenderer.tick(frame.source - offset, timing: .picture(pictures, frame, offset: offset))
+                assRenderer.tick(frame.source - offset, timing: .picture(pictures, frame, playingAt: now, offset: offset))
                 return
             }
         }
