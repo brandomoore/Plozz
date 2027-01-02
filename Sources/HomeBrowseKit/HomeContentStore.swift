@@ -203,7 +203,11 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     private struct Stored: Codable {
         var content: HomeContent
         var savedAt: Date
+        var recentSavedAt: Date?
         var validationScope: String?
+        var previews: HomeSectionPreviews?
+
+        var globalRows: HomeContent? { content.isEmpty ? nil : content }
     }
 
     private struct StoredHero: Codable {
@@ -312,16 +316,34 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         if let directory { Self.cleanupSupersededCachesOnce(besideSchemaDirIn: directory) }
     }
 
-    private func visible(_ stored: Stored?) -> HomeContent? {
-        guard let stored, stored.validationScope == validationScope,
-              Date().timeIntervalSince(stored.savedAt) < maxAge,
-              !stored.content.isEmpty else { return nil }
-        return stored.content
+    private func visible(_ stored: Stored?) -> Stored? {
+        guard var stored, stored.validationScope == validationScope,
+              Date().timeIntervalSince(stored.savedAt) < maxAge else { return nil }
+        if let date = stored.recentSavedAt, Date().timeIntervalSince(date) >= maxAge {
+            stored.content.latest = []
+            stored.content.recentlyAddedCandidates = nil
+        }
+        return stored
     }
 
     package var cachedRows: HomeContent? {
         guard let fileURL else { return nil }
-        return visible(Self.lock.withLock { rowEntryLocked(fileURL.path)?.value })
+        return visible(Self.lock.withLock { rowEntryLocked(fileURL.path)?.value })?.globalRows
+    }
+
+    package func launchRows(accounts: [ResolvedAccount], visibility: HomeLibraryVisibility) -> HomeContent? {
+        guard let fileURL else { return nil }
+        guard let stored = visible(Self.lock.withLock { rowEntryLocked(fileURL.path)?.value }) else { return nil }
+        var content = stored.content
+        if let previews = stored.previews {
+            previews.restore(into: &content, accounts: accounts, visibility: visibility, since: Date().addingTimeInterval(-maxAge))
+        } else {
+            // Legacy snapshots don't identify the viewer or library visibility.
+            content.latest = []
+            content.recentlyAddedCandidates = nil
+            content.libraries = []
+        }
+        return content.isEmpty ? nil : content
     }
 
     package var needsLaunchPreparation: Bool {
@@ -349,7 +371,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             Self.lock.lock()
             if let cached = rowEntryLocked(key) {
                 Self.lock.unlock()
-                return visible(cached.value)
+                return visible(cached.value)?.globalRows
             }
             let revision = Self.memoRevision[key, default: 0]
             Self.lock.unlock()
@@ -360,7 +382,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
                 }
                 return rowEntryLocked(key)?.value
             }
-            return visible(current)
+            return visible(current)?.globalRows
         }
     }
 
@@ -458,17 +480,50 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     }
 
     public func save(_ content: HomeContent) {
+        save(content, previewScope: nil)
+    }
+
+    package func save(
+        _ content: HomeContent, previewScope: HomeSectionPreviews.Scope?,
+        preserveRecentAge: Bool = false, preserveDiscovery: Bool = false
+    ) {
         guard let fileURL else { return }
-        let stored = Stored(
-            content: content
-                .bounded(
-                    perRow: maxItemsPerRow,
-                    watchlistLimit: maxWatchlistItems
-                )
-                .sanitizedForPersistence(),
+        let bounded = content.bounded(
+            perRow: maxItemsPerRow, watchlistLimit: maxWatchlistItems, hideWatched: previewScope?.hideWatched == true
+        ).sanitizedForPersistence()
+        let previous = visible(Self.lock.withLock { rowEntryLocked(fileURL.path)?.value })
+        var stored = Stored(
+            content: bounded,
             savedAt: Date(),
-            validationScope: validationScope
+            recentSavedAt: preserveRecentAge ? previous?.recentSavedAt ?? previous?.savedAt ?? .distantPast : nil,
+            validationScope: validationScope,
+            previews: previewScope.map { scope in
+                HomeSectionPreviews(bounded, scope: scope, previous: previous?.previews)
+            }
         )
+        if preserveDiscovery, let previous {
+            stored.content.latest = previous.content.latest
+            stored.content.recentlyAddedCandidates = previous.content.recentlyAddedCandidates
+            stored.content.libraries = previous.content.libraries
+            stored.previews = previous.previews
+            stored.recentSavedAt = previous.recentSavedAt ?? previous.savedAt
+        }
+        persist(stored, at: fileURL)
+    }
+
+    package func retirePreviews(_ rows: Set<HomeRowID>, libraries: Set<String>, scope: HomeSectionPreviews.Scope) {
+        guard let fileURL, var stored = visible(Self.lock.withLock { rowEntryLocked(fileURL.path)?.value }),
+              stored.previews == nil || stored.previews?.scope == scope else { return }
+        if rows.contains(.global(.recentlyAdded)) {
+            stored.content.latest = []
+            stored.content.recentlyAddedCandidates = nil
+        }
+        stored.content.libraries.removeAll { libraries.contains($0.key) }
+        stored.previews?.remove(rows)
+        persist(stored, at: fileURL)
+    }
+
+    private func persist(_ stored: Stored, at fileURL: URL) {
         do {
             let data = try JSONEncoder().encode(stored)
             Self.mutationLock.lock()

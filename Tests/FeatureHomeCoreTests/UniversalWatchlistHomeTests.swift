@@ -500,6 +500,38 @@ final class UniversalWatchlistHomeTests: XCTestCase {
         XCTAssertEqual(content.watchlist.first?.posterURL, signed)
     }
 
+    func testProfilePreviewArtworkBatchesRowsWithoutMovingFilteredCards() {
+        let first = MediaItem(id: "one", title: "First", kind: .movie)
+        let second = MediaItem(id: "two", title: "Second", kind: .movie)
+        var alternate = first
+        alternate.title = "Alternate"
+        let row = HomeCollectionRow(definition: CollectionSection(sources: []), items: [second, first, alternate])
+        let saved = HomeContent(latest: [first], collectionRows: [row], recentlyAddedCandidates: [first, second])
+        var batches = 0
+        let handler = UniversalWatchlistHomeHandler(items: []) { items in
+            batches += 1
+            XCTAssertEqual(items, [first, second, alternate])
+            return items.map { item in
+                var signed = item
+                signed.posterURL = URL(string: "https://example.com/\(item.id)")
+                return signed
+            }
+        }
+        var restored = saved
+        restored.restorePreviewArtwork(using: handler)
+        XCTAssertEqual(batches, 1)
+        XCTAssertEqual(restored.latest.first?.posterURL?.lastPathComponent, first.id)
+        XCTAssertEqual(restored.recentlyAddedCandidates?.compactMap { $0.posterURL?.lastPathComponent }, [first.id, second.id])
+        XCTAssertEqual(restored.collectionRows.first?.items.compactMap { $0.posterURL?.lastPathComponent }, [second.id, first.id, first.id])
+        XCTAssertEqual(restored.collectionRows.first?.items.last?.title, alternate.title)
+
+        handler.rehydrate = { $0.filter { $0.id != first.id } }
+        restored.restorePreviewArtwork(using: handler)
+        XCTAssertTrue(restored.latest.isEmpty)
+        XCTAssertEqual(restored.recentlyAddedCandidates?.map(\.id), [second.id])
+        XCTAssertEqual(restored.collectionRows.first?.items.map(\.id), [second.id])
+    }
+
     func testLaunchHeroRestoresCandidateArtworkTogetherBeforeSelection() throws {
         var settings = HeroSettings.default
         settings.sources = [.featured]

@@ -232,6 +232,7 @@ struct PlozziOSHomeLibraryPresentationRow: View, Equatable {
                 appModel: appModel, scope: ObjectIdentifier(viewModel),
                 coordinator: coordinator, controller: controller, isActive: isActive, onBrowse: onBrowse
             )
+            .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
         } else {
             PlozziOSHomeMediaRail(
                 title: section.displayName, items: section.items,
@@ -240,6 +241,7 @@ struct PlozziOSHomeLibraryPresentationRow: View, Equatable {
                 browseItem: row.browseItem, onBrowse: onBrowse,
                 onNavigationInteraction: viewModel.noteHomeNavigationInteraction
             )
+            .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
         }
     }
 }
@@ -261,16 +263,6 @@ struct PlozziOSHomeRowView: View {
         }
         if row.kind == .libraries { return row.layoutOverride == .poster ? .poster : .landscape }
         return row.style == .landscape ? .landscape : .poster
-    }
-
-    private var refreshStatus: MediaRowRefreshStatus? {
-        guard row.kind == .continueWatching else { return nil }
-        return .init(
-            isRefreshing: viewModel.isRefreshingContinueWatching,
-            failure: viewModel.rowFailures[.continueWatching],
-            report: viewModel.continueWatchingDiagnostic.map(PlaybackDiagnosticReport.library),
-            onRetry: { Task { await viewModel.load(showLoadingState: false) } }
-        )
     }
 
     var body: some View {
@@ -329,7 +321,7 @@ struct PlozziOSHomeRowView: View {
                 .environment(\.plozzArtworkArea, row.kind == .continueWatching ? .continueWatching : .homeRows)
             }
         }
-        .environment(\.mediaRowRefreshStatus, refreshStatus)
+        .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
     }
 
     private func libraryRow(viewport: CGFloat) -> some View {

@@ -23,7 +23,8 @@ public struct HomeServerRow: Equatable, Sendable {
 
     package func retainingContent(from cached: Self?, trackerOnly: Bool) -> Self {
         guard !(trackerOnly && definition.section.kind.isWatchHistory), isLoading || failure != nil,
-              failure?.deniesLibraryAccess != true, let cached, cached.definition == definition else { return self }
+              failure?.deniesLibraryAccess != true, failure != .notFound,
+              let cached, cached.definition == definition else { return self }
         var result = self
         result.items = cached.items
         result.hasMore = cached.hasMore

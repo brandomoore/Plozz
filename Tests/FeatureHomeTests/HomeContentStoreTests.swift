@@ -447,6 +447,20 @@ final class HomeContentStoreTests: XCTestCase {
         XCTAssertEqual(HomeContentStore(directory: tempDir).load()?.continueWatching.count, 2)
     }
 
+    func testSavingAnotherRowDoesNotRenewExpiredRecentlyAddedCards() throws {
+        let store = HomeContentStore(directory: tempDir)
+        store.save(content(latest: 1))
+        let snapshot = try XCTUnwrap(store.load())
+        let expired = HomeContentStore(directory: tempDir, maxAge: 0)
+        var changed = snapshot
+        changed.watchlist = makeItems(2)
+        expired.save(changed, previewScope: nil, preserveRecentAge: true)
+        XCTAssertEqual(store.load()?.watchlist.count, 2)
+        XCTAssertEqual(store.load()?.latest.count, 0)
+        store.save(changed)
+        XCTAssertEqual(store.load()?.latest.count, 1)
+    }
+
     func testValidationScopeGatesReadersSharingOneProfileFile() {
         let original = HomeContentStore(directory: tempDir)
         let first = HomeContentStore(directory: tempDir, validationScope: "first")

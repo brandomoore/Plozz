@@ -346,7 +346,7 @@ public struct HomeAggregator: Sendable {
     }
 
     private enum Feed: CaseIterable, Sendable {
-        case continueWatching, latest, watchlist
+        case latest, continueWatching, watchlist
 
         var row: HomeRowKind {
             switch self {
@@ -361,6 +361,7 @@ public struct HomeAggregator: Sendable {
         case global(HomeRowKind)
         case libraryRows
         case customRows
+        case inventoryRows
         case snapshotRows
     }
 
@@ -382,8 +383,14 @@ public struct HomeAggregator: Sendable {
             case .libraries: .global(.libraries)
             case .feed(_, let feed, _): .global(feed.row)
             case .library, .server: .libraryRows
-            case .collection(_, _, let snapshotOnly): snapshotOnly ? .snapshotRows : .customRows
+            case .collection(_, _, true): .snapshotRows
+            case .collection(let definition, _, false): definition.query.isDefault ? .customRows : .inventoryRows
             }
+        }
+
+        var inventoryKey: [HomeContentSource]? {
+            guard case let .collection(definition, _, false) = self, !definition.query.isDefault else { return nil }
+            return definition.sources
         }
     }
 
@@ -397,7 +404,7 @@ public struct HomeAggregator: Sendable {
         case feed(Int, Feed, Result<FeedItems, AppError>, LibraryLoadDiagnostic?)
         case library(String, LibraryHomeRowKind, Result<[LibrarySection], AppError>)
         case server([HomeRowID: Result<HomeRowPreview, AppError>])
-        case collection(HomeCollectionRow)
+        case collection(HomeCollectionRow, inventory: HomeContentPager? = nil)
     }
 
     private struct LibraryContent {
@@ -507,7 +514,10 @@ public struct HomeAggregator: Sendable {
                 var serverRows: [HomeRowID: HomeServerRow] = [:]
                 let collectionDefinitions = progressive ? [] : HomeCollectionRow.plannedDefinitions(accounts: accounts, visibility: visibility)
                 var collectionRows: [String: HomeCollectionRow] = [:]
-                var pendingCollections = collectionDefinitions.map { definition in
+                var savedInventories: [[HomeContentSource]: (pager: HomeContentPager, count: Int)] = [:]
+                var inventoryBudget = 8_000
+                let prioritized = collectionDefinitions.sorted { !$0.scansLibrary && $1.scansLibrary }
+                var pendingCollections = prioritized.map { definition in
                     collectionRows[definition.id] = .init(definition: definition, isLoading: true)
                     let sources = definition.availableSources(accounts: accounts, visibility: visibility)
                     let dependencies = sources.compactMap { source -> HomeGlobalRow? in
@@ -533,7 +543,6 @@ public struct HomeAggregator: Sendable {
                 }
                 supply(.comingSoon, releaseRows.comingSoon.map(\.item))
                 supply(.upcoming, releaseRows.releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item))
-                queueReadyCollections()
                 var serverBatches: [ServerBatchKey: [HomeServerRowDefinition]] = [:]
                 var batchOrder: [ServerBatchKey] = []
                 for definition in definitions {
@@ -553,11 +562,13 @@ public struct HomeAggregator: Sendable {
                         requests.append(.server(key.accountIndex, batch))
                     }
                 }
+                queueReadyCollections()
                 var publishedRows = Set(HomeRowKind.allCases).subtracting(rows)
                 var content = UnmergedContent()
                 var failures: [HomeRowKind: AppError] = [:]
                 var inventories: [String: [MediaLibrary]] = [:]
                 var sourceFailures: [HomeRowKind: [String: AppError]] = [:]
+                var deniedDiscoveryAccounts = Set<String>()
                 var sourceHistory: [String: [MediaItem]]?
                 func progress() -> Progress {
                     Progress(
@@ -571,14 +582,17 @@ public struct HomeAggregator: Sendable {
                 func enqueueAvailable() {
                     while !Task.isCancelled, let index = requests.firstIndex(where: {
                         switch $0.lane {
-                        case .customRows, .snapshotRows: running[$0.lane, default: 0] < 1
-                        case .global, .libraryRows: running[$0.lane, default: 0] < accountFanoutLimit
+                        case .inventoryRows, .customRows, .snapshotRows: running[$0.lane, default: 0] < 1
+                        case .libraryRows: running[.libraryRows, default: 0] < 3
+                        case .global: running[$0.lane, default: 0] < accountFanoutLimit
                         }
                     }) {
                         let request = requests.remove(at: index)
                         let lane = request.lane
+                        let inventory = request.inventoryKey.flatMap { savedInventories.removeValue(forKey: $0) }
+                        inventoryBudget += inventory?.count ?? 0
                         running[lane, default: 0] += 1
-                        group.addTask {
+                        group.addTask(priority: lane == .inventoryRows ? .utility : nil) {
                             let response = await perform(
                                 request, accounts: accounts, policy: policy, plan: plan,
                                 continueWatchingLimit: continueWatchingLimit,
@@ -586,7 +600,8 @@ public struct HomeAggregator: Sendable {
                                 visibility: visibility,
                                 seriesIdentities: seriesIdentities,
                                 trackerFeeds: trackerFeeds,
-                                collectionSession: collectionSession, expandedSession: expandedSession, identitySources: identitySources,
+                                collectionSession: collectionSession, expandedSession: expandedSession,
+                                inventory: inventory?.pager, identitySources: identitySources,
                                 onContinueWatching: onContinueWatching
                             )
                             return (lane, response)
@@ -601,6 +616,7 @@ public struct HomeAggregator: Sendable {
                         group.cancelAll()
                         break
                     }
+                    let previousDenialCount = deniedDiscoveryAccounts.count
                     var changedRows = Set<HomeRowKind>()
                     switch response {
                     case let .libraries(index, result):
@@ -609,7 +625,7 @@ public struct HomeAggregator: Sendable {
                         let id = accounts[index].account.id
                         switch result {
                         case let .success(libraries):
-                            if progressive { inventories[id] = libraries }
+                            inventories[id] = libraries
                             let resolved = accounts[index]
                             let tagged = libraries.map { aggregated($0, from: resolved) }
                             perAccount[index].libraries = tagged
@@ -639,13 +655,14 @@ public struct HomeAggregator: Sendable {
                                 }
                             }
                         case let .failure(error):
-                            if progressive { sourceFailures[.libraries, default: [:]][id] = error }
+                            if error.deniesLibraryAccess { deniedDiscoveryAccounts.insert(id) }
+                            sourceFailures[.libraries, default: [:]][id] = error
                             perAccount[index].failures[.libraries] = error
                             if rows.contains(.recentlyAdded), scopedDiscoveryAccounts.contains(index) {
                                 perAccount[index].completed.insert(.recentlyAdded)
                                 perAccount[index].failures[.recentlyAdded] = error
                                 changedRows.insert(.recentlyAdded)
-                                if progressive { sourceFailures[.recentlyAdded, default: [:]][id] = error }
+                                sourceFailures[.recentlyAdded, default: [:]][id] = error
                             }
                         }
                     case let .feed(index, feed, result, diagnostic):
@@ -664,8 +681,11 @@ public struct HomeAggregator: Sendable {
                             case .watchlist: perAccount[index].watchlist = payload.items
                             }
                         case let .failure(error):
+                            if feed != .watchlist, error.deniesLibraryAccess {
+                                deniedDiscoveryAccounts.insert(accounts[index].account.id)
+                            }
                             perAccount[index].failures[feed.row] = error
-                            if progressive { sourceFailures[feed.row, default: [:]][accounts[index].account.id] = error }
+                            sourceFailures[feed.row, default: [:]][accounts[index].account.id] = error
                         }
                     case let .library(key, kind, result):
                         perLibrary[key]?.loadingRows.remove(kind)
@@ -686,12 +706,26 @@ public struct HomeAggregator: Sendable {
                             case let .failure(error): serverRows[id]?.failure = error
                             }
                         }
-                    case let .collection(row):
+                    case let .collection(row, inventory):
                         collectionRows[row.definition.id] = row
+                        if let inventory, requests.contains(where: { $0.inventoryKey == inventory.sources }) {
+                            let count = row.sourceItems.values.reduce(0) { $0 + max(1, $1.count) }
+                            if count <= inventoryBudget {
+                                savedInventories[inventory.sources] = (inventory, count)
+                                inventoryBudget -= count
+                            }
+                        }
                     }
                     // Refill before publication so drawing a completed row
                     // cannot stall pending requests.
                     enqueueAvailable()
+
+                    // Ordinary global feeds publish only when every source has answered.
+                    // A successful partial answer cannot change any visible row yet.
+                    if !progressive, case let .feed(_, feed, .success, _) = response,
+                       !perAccount.allSatisfy({ $0.isReady(feed.row, progressive: false) }) {
+                        continue
+                    }
 
                     let merging = PerformanceDiagnostics.shared.begin(
                         .homeMerge, metrics: .init(accounts: accounts.count)
@@ -699,6 +733,9 @@ public struct HomeAggregator: Sendable {
                     content.libraries = perAccount.flatMap(\.libraries).filter { !$0.library.isMusic }
                     let previousSnapshotCount = snapshots.count
                     if !progressive { sourceHistory = nil }
+                    if rows.contains(.recentlyAdded), previousDenialCount != deniedDiscoveryAccounts.count {
+                        publishedRows.remove(.recentlyAdded)
+                    }
                     for row in HomeRowKind.allCases where rows.contains(row) && !publishedRows.contains(row) {
                         let ready = perAccount.allSatisfy { $0.isReady(row, progressive: progressive) }
                         guard ready || (progressive && changedRows.contains(row)) else { continue }
@@ -714,7 +751,10 @@ public struct HomeAggregator: Sendable {
                                         $0.libraryID.map { !music.contains($0) } ?? true
                                     })
                             case .recentlyAdded:
-                                return account.latest.filter { $0.libraryID.map { !music.contains($0) } ?? true }
+                                return account.latest.filter {
+                                    $0.sourceAccountID.map(deniedDiscoveryAccounts.contains) != true
+                                        && ($0.libraryID.map { !music.contains($0) } ?? true)
+                                }
                             case .watchlist: return account.watchlist
                             case .libraries: return []
                             }
@@ -745,9 +785,14 @@ public struct HomeAggregator: Sendable {
                                 "Home history accounts=\(accounts.count) returned=\(perAccount.reduce(0) { $0 + $1.continueWatching.count }) curated=\(groups.reduce(0) { $0 + $1.count }) visible=\(content.continueWatching.count) failedAccounts=\(perAccount.filter { $0.failures[.continueWatching] != nil }.count)"
                             )
                         case .recentlyAdded:
+                            func accessibleSources(_ item: MediaItem) -> [MediaSourceRef] {
+                                let sources = identitySources(item)
+                                return deniedDiscoveryAccounts.isEmpty ? sources
+                                    : sources.filter { !deniedDiscoveryAccounts.contains($0.accountID) }
+                            }
                             content.latest = mergedRow(
                                 from: groups, limit: latestLimit,
-                                serverInfo: { serverInfo[$0] }, identitySources: identitySources
+                                serverInfo: { serverInfo[$0] }, identitySources: accessibleSources
                             )
                             let candidates = perAccount.map { account in
                                 if progressive && account.failures.values.contains(where: \.deniesLibraryAccess) {
@@ -755,7 +800,8 @@ public struct HomeAggregator: Sendable {
                                 }
                                 let music = Set(account.libraries.filter(\.library.isMusic).map(\.library.id))
                                 return (account.recentlyAddedCandidates ?? account.latest).filter {
-                                    $0.libraryID.map { !music.contains($0) } ?? true
+                                    $0.sourceAccountID.map(deniedDiscoveryAccounts.contains) != true
+                                        && ($0.libraryID.map { !music.contains($0) } ?? true)
                                 }
                             }
                             content.recentlyAddedCandidates = mergedRow(
@@ -764,7 +810,7 @@ public struct HomeAggregator: Sendable {
                                     latestLimit < .max ? latestLimit + 1 : latestLimit,
                                     hideWatched: visibility.hideWatchedRecentlyAdded
                                 ),
-                                serverInfo: { serverInfo[$0] }, identitySources: identitySources
+                                serverInfo: { serverInfo[$0] }, identitySources: accessibleSources
                             )
                             supply(.recentlyAdded, HomeRecentlyAddedPolicy.items(
                                 content.recentlyAddedCandidates ?? content.latest,
@@ -830,6 +876,7 @@ public struct HomeAggregator: Sendable {
         trackerFeeds: [TrackerHistoryFeed],
         collectionSession: HomeContentPageLoader.Session,
         expandedSession: HomeContentPageLoader.Session,
+        inventory: HomeContentPager?,
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
         onContinueWatching: @escaping @Sendable (String, [MediaItem]) async -> Void
     ) async -> Response {
@@ -979,11 +1026,19 @@ public struct HomeAggregator: Sendable {
                 let sources = definition.availableSources(accounts: accounts, visibility: visibility)
                 let verifiedHistory = sources.contains(where: \.isHistoryFeed)
                     && accounts.contains { $0.provider.trackerWatchHistory?.enabled == true }
-                let pager = HomeContentPager(
+                let expanded: Set<HomeContentSource> = definition.query.isDefault ? [] : Set(sources.filter {
+                    $0.expandsForSavedQuery(in: accounts)
+                })
+                let reuse = inventory?.sources == sources ? inventory : nil
+                if reuse != nil {
+                    if !expanded.isEmpty { try await expandedSession.validateScope() }
+                    if expanded.count < sources.count { try await collectionSession.validateScope() }
+                }
+                let pager = reuse ?? HomeContentPager(
                     sources: sources, serverInfo: accounts.sourceServerInfo(),
                     identitySources: { verifiedHistory ? [] : identitySources($0) }
                 ) { source, start, limit in
-                    if !definition.query.isDefault, source.expandsForSavedQuery(in: accounts) {
+                    if expanded.contains(source) {
                         return try await expandedSession.load(source, start: start, limit: limit)
                     }
                     if let kind = source.home {
@@ -1006,7 +1061,10 @@ public struct HomeAggregator: Sendable {
                     ? result.groups.mapValues { Array($0.prefix(perLibraryLimit)) } : result.groups
                 row.sourceFailures = result.failures
                 row.continuingSources = result.continuingSources
-                return .collection(row)
+                let share = !definition.query.isDefault && sources == definition.sources && sources.allSatisfy {
+                    !$0.isHistoryFeed && !$0.isMDBList && ($0.home == nil || $0.home == .recentlyAdded)
+                }
+                return .collection(row, inventory: share ? pager : nil)
             } catch {
                 let failure = error is CancellationError ? AppError.cancelled : (error as? AppError) ?? .invalidResponse
                 PlozzLog.app.error("Could not load custom Home row")

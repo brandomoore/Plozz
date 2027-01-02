@@ -103,11 +103,16 @@ public enum HomeContentPageLoader {
             let page = try await HomeRecommendationScope.$current.withValue(recommendationScope) {
                 try await loadScoped(source, start: start, limit: limit)
             }
-            try Task.checkCancellation()
-            guard recommendationScope?.isActive != false,
-                  await MainActor.run(body: { accounts.map { $0.provider.trackerWatchHistory?.revision } }) == revisions
-            else { throw CancellationError() }
+            try await validateScope()
             return page
+        }
+
+        package func validateScope() async throws {
+            try Task.checkCancellation()
+            let accounts = accounts
+            let revisions = await MainActor.run { accounts.map { $0.provider.trackerWatchHistory?.revision } }
+            guard recommendationScope?.isActive != false, historyRevisions == revisions
+            else { throw CancellationError() }
         }
 
         private func loadScoped(_ source: HomeContentSource, start: Int, limit: Int) async throws -> HomeRowPage {

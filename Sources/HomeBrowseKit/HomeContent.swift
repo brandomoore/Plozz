@@ -44,8 +44,11 @@ public struct HomeContent: Equatable, Sendable, Codable {
             && sectionIssues.isEmpty
     }
 
-    package func bounded(perRow: Int, watchlistLimit: Int) -> Self {
-        Self(
+    package func bounded(perRow: Int, watchlistLimit: Int, hideWatched: Bool = false) -> Self {
+        // Restore one screenful per section; the live feeds supply the remaining cards.
+        let sectionLimit = min(perRow, 8)
+        let recentLimit = HomeRecentlyAddedPolicy.requestLimit(sectionLimit, hideWatched: hideWatched)
+        return Self(
             continueWatching: continueWatching,
             latest: Array(latest.prefix(perRow)),
             watchlist: Array(watchlist.prefix(watchlistLimit)),
@@ -55,25 +58,27 @@ public struct HomeContent: Equatable, Sendable, Codable {
                 HomeLibrarySectionGroup(
                     library: $0.library,
                     sections: $0.sections.map {
-                        LibrarySection(id: $0.id, title: $0.title,
-                                       localizedTitle: $0.localizedTitle, localizedTitleSuffix: $0.localizedTitleSuffix,
-                                       style: $0.style,
-                                       items: Array($0.items.prefix(perRow)), isHomeDefault: $0.isHomeDefault,
-                                       isLegacyHomeDefault: $0.isLegacyHomeDefault, browseID: $0.browseID,
-                                       hasMore: $0.hasMore || $0.items.count > perRow)
-                    }
+                        var section = $0
+                        let limit = section.id == LibraryHomeRowKind.recentlyAdded.rawValue ? recentLimit : sectionLimit
+                        section.hasMore = section.hasMore || section.items.count > limit
+                        section.items = Array(section.items.prefix(limit))
+                        return section
+                    },
+                    loadingRows: $0.loadingRows, failures: $0.failures
                 )
             },
             serverRows: serverRows.map { row in
                 var row = row
-                row.items = Array(row.items.prefix(perRow))
+                let limit = row.definition.section.kind == .recentlyAdded ? recentLimit : sectionLimit
+                row.hasMore = row.hasMore || row.items.count > limit
+                row.items = Array(row.items.prefix(limit))
                 return row
             },
             collectionRows: collectionRows.map { row in
                 var row = row
-                row.items = Array(row.items.prefix(perRow))
-                row.sourceItems = row.definition.query.isDefault
-                    ? row.sourceItems.mapValues { Array($0.prefix(perRow)) } : [:]
+                row.hasMore = row.hasMore || row.items.count > sectionLimit
+                row.items = Array(row.items.prefix(sectionLimit))
+                row.sourceItems = [:]
                 return row
             },
             recentlyAddedCandidates: recentlyAddedCandidates.map {

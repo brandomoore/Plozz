@@ -623,6 +623,209 @@ final class MultiSourceRowTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty)
     }
 
+    func testPreviewDoesNotWaitForAnEarlierFullInventorySort() async throws {
+        let held = AsyncStream<Void>.makeStream()
+        let provider = MultiSourceProvider(memberCount: 237, collectionGate: held.stream)
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let sorted = CollectionSection(id: "sorted", sources: [
+            .init(feed: .collection("slow"), accountID: "account", serverUserID: "viewer", title: "Collection")
+        ], query: .init(sort: .init(field: .name, direction: .descending)))
+        let preview = CollectionSection(id: "preview", sources: [
+            .init(feed: .playlist("ready"), accountID: "account", serverUserID: "viewer", title: "Playlist")
+        ])
+        let order = [sorted.rowID, preview.rowID]
+        let visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: order, shown: Set(order)),
+            collectionSections: [sorted, preview]
+        )
+        let model = HomeViewModel(accounts: [account], contentStore: InMemoryHomeContentStore(), currentVisibility: { visibility })
+        let load = Task { await model.load() }
+        defer { held.continuation.finish(); load.cancel() }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            model.state.value?.collectionRows.last?.items.first?.id == "playlist-0"
+        }, object: nil)
+        await fulfillment(of: [ready], timeout: 4)
+        let early = try XCTUnwrap(model.state.value?.collectionRows)
+        XCTAssertEqual(early.map(\.definition.rowID), order)
+        XCTAssertTrue(early[0].isLoading)
+        XCTAssertTrue(early[0].items.isEmpty)
+        held.continuation.finish()
+        await load.value
+        XCTAssertEqual(model.state.value?.collectionRows.first?.items.first?.id, "collection-236")
+        XCTAssertEqual(model.state.value?.collectionRows.last?.items, early.last?.items)
+    }
+
+    func testSortedPlaylistCanFinishBeforeEarlierLibrarySortWithoutReorderingRows() async throws {
+        let provider = MultiSourceProvider(memberCount: 35)
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let sections = [HomeContentSource.Feed.library(.movie), .playlist("list")].map { feed in
+            CollectionSection(sources: [
+                .init(feed: feed, accountID: "account", serverUserID: "viewer", libraryID: "movies", title: "Source")
+            ], query: .init(sort: .default))
+        }
+        let order = sections.map(\.rowID)
+        let visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: order, shown: Set(order)), collectionSections: sections
+        )
+        let result = await HomeAggregator().unmergedContent(from: [account], visibility: visibility)
+        XCTAssertEqual(result.collectionRows.map(\.definition.rowID), order)
+        XCTAssertEqual(result.collectionRows.map { $0.items.first?.id }, ["library-0", "playlist-0"])
+        let calls = await provider.calls
+        XCTAssertLessThan(try XCTUnwrap(calls.firstIndex(of: "playlist:list")), try XCTUnwrap(calls.firstIndex(of: "library:movies")))
+    }
+
+    func testColdSectionPreviewsRespectCurrentViewerAndRowPlan() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = MultiSourceProvider()
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let library = AggregatedLibrary(library: .init(id: "movies", title: "Movies", kind: .movie), account: account.account)
+        let server = HomeServerRowDefinition(accountID: "account", serverName: "Fixture", providerKind: provider.kind,
+            section: .init(id: "shelf", kind: .recommendations, libraryID: "movies"))
+        let row = CollectionSection(sources: [
+            .init(feed: .playlist("list"), accountID: "account", serverUserID: "viewer", libraryID: "movies", title: "Playlist")
+        ])
+        let order: [HomeRowID] = [.library(library.key, kind: .recentlyAdded), server.id, row.rowID]
+        let visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: order, shown: Set(order), serverRows: [server]),
+            collectionSections: [row]
+        )
+        let items = ["first", "second"].map { MediaItem(id: $0, title: $0, kind: .movie).taggingSource("account") }
+        let saved = root.appendingPathComponent("saved")
+        let cold = root.appendingPathComponent("cold")
+        HomeContentStore(directory: saved, maxItemsPerRow: 1).save(.init(
+            libraries: [library],
+            librarySections: [.init(library: library, sections: [.recentlyAdded(in: library.library, items: items)])],
+            serverRows: [.init(definition: server, items: items, browseID: "native")],
+            collectionRows: [.init(definition: row, items: items)]
+        ), previewScope: .init(accounts: [account], visibility: visibility))
+        try FileManager.default.copyItem(at: saved, to: cold)
+        let store = HomeContentStore(directory: cold)
+        await HomeContentPrewarmer.shared.prepare { store }
+        func restored(_ settings: HomeLibraryVisibility, as viewer: ResolvedAccount) throws -> HomeViewModel.Content {
+            let model = HomeViewModel(accounts: [viewer], layoutStore: InMemoryHomeLayoutStore(),
+                                      contentStore: store, currentVisibility: { settings })
+            defer { model.invalidate() }
+            return try XCTUnwrap(model.state.value)
+        }
+        let content = try restored(visibility, as: account)
+        XCTAssertEqual(content.librarySections.first?.sections.first?.items.map(\.id), ["first"])
+        XCTAssertEqual(content.serverRows.first?.browseID, "native")
+        XCTAssertEqual(content.collectionRows.first?.items.map(\.id), ["first"])
+        XCTAssertTrue(content.collectionRows.first?.hasMore == true)
+        XCTAssertTrue(content.serverRows.first?.hasMore == true)
+        let changed = ResolvedAccount(account: account.account, provider: provider, credentialRevision: .init())
+        XCTAssertNil(store.launchRows(accounts: [changed], visibility: visibility))
+        var edited = visibility
+        edited.collectionSections[0].query = .init(sort: .default)
+        edited.rowCustomization?.setVisible(false, for: server.id)
+        let replanned = try restored(edited, as: account)
+        XCTAssertTrue(replanned.serverRows.isEmpty)
+        XCTAssertTrue(replanned.collectionRows.flatMap(\.items).isEmpty)
+        edited = visibility
+        edited.setEnabled(false, for: library.key)
+        let disabled = try restored(edited, as: account)
+        XCTAssertTrue(disabled.librarySections.isEmpty && disabled.serverRows.isEmpty && disabled.collectionRows.isEmpty)
+    }
+
+    func testHiddenWatchedPrefixDoesNotCrowdOutRecentPreviews() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = MultiSourceProvider()
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let library = AggregatedLibrary(library: .init(id: "movies", title: "Movies", kind: .movie), account: account.account)
+        let server = HomeServerRowDefinition(accountID: "account", serverName: "Fixture", providerKind: provider.kind,
+            section: .init(id: "recent", kind: .recentlyAdded, libraryID: "movies"))
+        let order: [HomeRowID] = [.library(library.key, kind: .recentlyAdded), server.id]
+        var visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: order, shown: Set(order), serverRows: [server])
+        )
+        visibility.hideWatchedRecentlyAdded = true
+        let items = (0..<51).map { index in
+            var item = MediaItem(id: "\(index)", title: "Movie", kind: .movie)
+            item.isPlayed = index < 30
+            return item.taggingSource("account")
+        }
+        let store = HomeContentStore(directory: directory)
+        store.save(.init(
+            libraries: [library],
+            librarySections: [.init(library: library, sections: [.recentlyAdded(in: library.library, items: items)])],
+            serverRows: [.init(definition: server, items: items)]
+        ), previewScope: .init(accounts: [account], visibility: visibility))
+        let model = HomeViewModel(accounts: [account], layoutStore: InMemoryHomeLayoutStore(),
+                                  contentStore: store, currentVisibility: { visibility })
+        defer { model.invalidate() }
+        let content = try XCTUnwrap(model.state.value)
+        let rows = model.presentationRows(rows: [], content: content, visibility: visibility)
+        XCTAssertEqual(rows.filter { order.contains($0.id) }.map(\.id), order)
+        for row in rows where order.contains(row.id) {
+            guard case let .library(preview) = row.source else { return XCTFail("Missing recent preview") }
+            XCTAssertEqual(preview.section.items.map(\.id), (30..<50).map(String.init))
+            XCTAssertTrue(preview.section.hasMore)
+        }
+    }
+
+    func testPartialOutageNeverRestoresConfirmedEmptySource() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let provider = MultiSourceProvider(memberCount: 0, collectionFailure: .serverUnreachable)
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let failed = HomeContentSource(feed: .collection("list"), accountID: "account", serverUserID: "viewer", title: "Collection")
+        let empty = HomeContentSource(feed: .playlist("list"), accountID: "account", serverUserID: "viewer", title: "Playlist")
+        let row = CollectionSection(sources: [failed, empty])
+        let visibility = settings(row)
+        let items = ["unavailable", "removed"].map { MediaItem(id: $0, title: $0, kind: .movie).taggingSource("account") }
+        var prior = HomeCollectionRow(definition: row, items: items)
+        prior.sourceItems = [failed: [items[0]], empty: [items[1]]]
+        let snapshot = HomeViewModel.Content(collectionRows: [prior])
+        let disk = HomeContentStore(directory: directory)
+        disk.save(snapshot, previewScope: .init(accounts: [account], visibility: visibility))
+        for store in [disk, InMemoryHomeContentStore(snapshot)] as [any HomeContentStoring] {
+            let model = HomeViewModel(accounts: [account], layoutStore: InMemoryHomeLayoutStore(),
+                                      contentStore: store, currentVisibility: { visibility })
+            defer { model.invalidate() }
+            XCTAssertEqual(model.state.value?.collectionRows.first?.items.count, 2)
+            await model.load()
+            let refreshed = try XCTUnwrap(model.state.value?.collectionRows.first)
+            XCTAssertEqual(refreshed.failure, .serverUnreachable)
+            XCTAssertEqual(refreshed.items.map(\.id), store is HomeContentStore ? [] : ["unavailable"])
+        }
+    }
+
+    func testCustomOnlyPreviewClearsOnLiveEmptyOrLostAccessButNotAnOutage() async throws {
+        for failure in [nil, .serverUnreachable, .notFound, .accessRestricted] as [AppError?] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let store = HomeContentStore(directory: directory)
+            let provider = MultiSourceProvider(memberCount: 0, collectionFailure: failure)
+            let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+            let row = CollectionSection(sources: [
+                .init(feed: .collection("list"), accountID: "account", serverUserID: "viewer", title: "Collection")
+            ])
+            let visibility = settings(row)
+            let item = MediaItem(id: "old", title: "Old", kind: .movie).taggingSource("account")
+            store.save(.init(collectionRows: [.init(definition: row, items: [item])]),
+                       previewScope: .init(accounts: [account], visibility: visibility))
+            let model = HomeViewModel(accounts: [account], layoutStore: InMemoryHomeLayoutStore(), contentStore: store,
+                                      currentVisibility: { visibility })
+            defer { model.invalidate() }
+            XCTAssertEqual(model.state.value?.collectionRows.first?.items.first?.id, "old")
+            let browser = model.browseRow(.init(
+                choice: HomeRowChoice(collectionSection: row),
+                source: .library(try XCTUnwrap(model.state.value?.collectionRows.first).row)
+            ))
+            XCTAssertEqual(browser.items.map(\.id), ["old"])
+            await model.load()
+            let refreshed = try XCTUnwrap(model.state.value?.collectionRows.first)
+            XCTAssertEqual(refreshed.failure, failure)
+            XCTAssertEqual(refreshed.items.map(\.id), failure == .serverUnreachable ? ["old"] : [])
+            XCTAssertEqual(browser.items.map(\.id), refreshed.items.map(\.id))
+            store.save(.init(collectionRows: [refreshed]), previewScope: .init(accounts: [account], visibility: visibility))
+            let reopened = store.launchRows(accounts: [account], visibility: visibility)
+            XCTAssertEqual(reopened?.collectionRows.first?.items.map(\.id) ?? [], refreshed.items.map(\.id))
+        }
+    }
+
     func testSameCollectionSelectedByTwoRowsReusesPreviewPages() async throws {
         let provider = MultiSourceProvider()
         let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
@@ -691,16 +894,18 @@ private actor MultiSourceProvider: HomeLibraryRecentInventoryProviding, Watchlis
     let memberCount: Int
     let latestGate: AsyncStream<Void>?
     let collectionGate: AsyncStream<Void>?
+    let collectionFailure: AppError?
     private var newMovie: [MediaItem] = []
     var catalogWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(kind: ProviderKind = .jellyfin, catalogDelay: Duration = .zero, memberCount: Int = 8,
-         latestGate: AsyncStream<Void>? = nil, collectionGate: AsyncStream<Void>? = nil) {
+         latestGate: AsyncStream<Void>? = nil, collectionGate: AsyncStream<Void>? = nil, collectionFailure: AppError? = nil) {
         self.kind = kind
         self.catalogDelay = catalogDelay
         self.memberCount = memberCount
         self.latestGate = latestGate
         self.collectionGate = collectionGate
+        self.collectionFailure = collectionFailure
         session = .init(
             server: .init(id: "server", name: "Fixture", baseURL: URL(string: "https://fixture.invalid")!, provider: kind),
             userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "fixture"
@@ -720,6 +925,7 @@ private actor MultiSourceProvider: HomeLibraryRecentInventoryProviding, Watchlis
     }
     func collectionMembers(of collectionID: String, page request: PageRequest) async throws -> MediaPage {
         calls.append("collection:\(collectionID)")
+        if let collectionFailure { throw collectionFailure }
         if let collectionGate { for await _ in collectionGate {} }
         return page("collection", request: request)
     }

@@ -636,6 +636,13 @@ struct PlozziOSHomeView: View {
                 for: appModel.settings.homeVisibility.visibility
             )
         }
+        .refreshHomeAfterShareChanges(
+            viewModel, isFrontmost: homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading
+                && playbackRequest == nil && pendingResumeRequest == nil,
+            isTrailerPlaying: trailerController.isPlaying,
+            onPollShares: { Task { await appModel.mediaShareRuntime.pollForChanges() } }
+        )
+        .environment(appModel.shareScanStatus)
         .refreshHomeAtContentBoundaries(
             viewModel, visibility: appModel.settings.homeVisibility.visibility,
             isVisible: scenePhase == .active && homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading

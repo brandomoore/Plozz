@@ -47,6 +47,28 @@ final class StartupBackgroundWorkGateTests: XCTestCase {
         XCTAssertTrue(gate.isReleased)
     }
 
+    func testLibraryInventoryDefersOnlyIndexingPastLaunchFallback() async throws {
+        let gate = StartupBackgroundWorkGate(fallbackDelay: .milliseconds(30))
+        gate.deferIndexForLibraryInventory()
+        var indexed = false
+        let index = Task {
+            try await gate.waitForIndexWindow()
+            indexed = true
+        }
+        try await gate.waitForLaunchWindow()
+        let cancelled = Task { try await gate.waitForIndexWindow() }
+        await Task.yield()
+        cancelled.cancel()
+        do {
+            try await cancelled.value
+            XCTFail("Cancelled profile must not start indexing.")
+        } catch is CancellationError {}
+        XCTAssertFalse(indexed)
+        gate.homeLoadSettled()
+        try await index.value
+        XCTAssertTrue(indexed)
+    }
+
     func testCancellingOneWaiterDoesNotReleaseOtherWaiters() async {
         let gate = StartupBackgroundWorkGate(fallbackDelay: .seconds(30))
         var cancelledFinished = false

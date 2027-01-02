@@ -826,6 +826,18 @@ public final class AppState {
     )
 
     @ObservationIgnored public let startupBackgroundWorkGate: StartupBackgroundWorkGate
+    @ObservationIgnored private var homeLaunch: (scope: String, gate: StartupBackgroundWorkGate)?
+    @ObservationIgnored private var indexLaunchTask: Task<Void, Never>?
+
+    var homeWorkGate: StartupBackgroundWorkGate {
+        let scope = currentHomeScopeKey
+        if let homeLaunch, homeLaunch.scope == scope { return homeLaunch.gate }
+        let gate = homeLaunch == nil && !startupBackgroundWorkGate.isReleased
+            ? startupBackgroundWorkGate : StartupBackgroundWorkGate()
+        homeLaunch = (scope, gate)
+        return gate
+    }
+
     @ObservationIgnored private var isBootstrapping = false
     @ObservationIgnored private nonisolated(unsafe) var deferredBootstrapTasks: [Task<Void, Never>] = []
 
@@ -2821,9 +2833,9 @@ public final class AppState {
         // on viewer changes or repeated preparation cancels the running library scan.
         let indexScope = "\(ns ?? "")#\(plexHomeUsers.plexIdentityGeneration)"
         let viewerChanged = indexScopeKey != indexScope
-        let firstScope = indexScopeKey == nil
         if viewerChanged {
             indexScopeKey = indexScope
+            indexLaunchTask?.cancel()
             // Reset leaves the index empty. Explicitly warm it again because a Plex
             // viewer switch need not change the account set.
             identityIndex.reset()
@@ -2837,17 +2849,13 @@ public final class AppState {
         if changedViewer { accountsProviders.trackerWatchHistory.requestRefresh() }
         Task { await self.synchronizeTrackerHistoryOnForeground() }
         if viewerChanged {
-            if firstScope && HardwarePerformanceTier.resolve().isLegacy {
-                deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, startupBackgroundWorkGate] in
-                    do { try await startupBackgroundWorkGate.waitForLaunchWindow() }
-                    catch is CancellationError { return }
-                    catch { PlozzLog.app.error("Library index scheduling failed"); return }
-                    guard let self, indexScopeKey == indexScope, trackersAreScopedToActiveProfile,
-                          isActiveProfileAuthorized else { return }
-                    identityIndex.warmIdentityIndex()
-                })
-            } else {
-                identityIndex.warmIdentityIndex(force: true)
+            indexLaunchTask = Task(priority: .utility) { @MainActor [weak self, homeWorkGate] in
+                do { try await homeWorkGate.waitForIndexWindow() }
+                catch is CancellationError { return }
+                catch { PlozzLog.app.error("Library index scheduling failed"); return }
+                guard let self, indexScopeKey == indexScope, trackersAreScopedToActiveProfile,
+                      isActiveProfileAuthorized else { return }
+                identityIndex.warmIdentityIndex()
             }
         }
     }

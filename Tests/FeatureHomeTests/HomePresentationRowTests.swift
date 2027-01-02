@@ -162,6 +162,8 @@ final class HomePresentationRowTests: XCTestCase {
             XCTAssertEqual(row.section.items.map(\.id), ["shown"])
             XCTAssertFalse(row.isLoading, "Retained usable cards must remain interactive during refresh.")
             XCTAssertNil(row.failure, "Refresh diagnostics must not replace retained usable cards.")
+            XCTAssertEqual(row.isPending, failure == nil)
+            XCTAssertEqual(row.refreshFailure, failure)
             XCTAssertEqual(content.serverRows[1].isLoading, failure == nil)
             XCTAssertEqual(content.serverRows[1].failure, failure)
         }

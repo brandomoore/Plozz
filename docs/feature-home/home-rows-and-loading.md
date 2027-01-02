@@ -14,7 +14,28 @@ hero. Never treat a launch snapshot as current Continue Watching evidence.
 Keep that row's placeholder until live history and library matching are
 ready. Cold storage preparation must not block the first frame.
 
+On TV and mobile, restore bounded Recently Added, server and custom previews
+only for the same resolved viewers, credentials and library settings. Replan
+against today's visible rows and saved queries. A preview is not a complete
+inventory for sorting or browsing. History, shared feeds and MDBList keep
+their own freshness and access rules.
+
+Restore is not a server check. On launch and foreground return, keep usable
+cards interactive and show refresh status beside the row heading until its
+own response arrives. Show failures beside retained cards; don't renew the
+age of an unavailable source's preview when saving another row.
+
 Give inventory, each global feed and per-library work independent capacity.
+Let bounded custom previews advance independently of full-inventory queries.
+Run sorted collections and playlists before whole-library sorts without moving
+their rows. Reuse a completed merge only within the same refresh and for the
+same ordered sources; never reuse a partial result.
+Keep up to three inventory page requests in flight. For library-only mixes
+with a distinct known server per source, overlap up to six in total, still
+at most three per server.
+On Apple TV, give a visible full-library query priority over automatic
+identity indexing at launch and on profile changes. Release indexing when
+Home settles, with a bounded fallback independent of other startup work.
 Start eligible library rows as soon as their inventory arrives. Within a
 global row, combine its sources before publishing so deduplication and
 ordering do not depend on response speed. Do not wait for unrelated rows.

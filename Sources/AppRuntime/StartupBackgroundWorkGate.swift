@@ -5,6 +5,7 @@ import HomeBrowseKit
 public final class StartupBackgroundWorkGate {
     public private(set) var isReleased: Bool
     package weak var homeNavigation: HomeNavigationActivity?
+    private var libraryInventory: StartupBackgroundWorkGate?
     private let fallbackDelay: Duration
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private nonisolated(unsafe) var fallbackTask: Task<Void, Never>?
@@ -62,6 +63,25 @@ public final class StartupBackgroundWorkGate {
                 self?.waiters.removeValue(forKey: id)?.resume()
             }
         }
+    }
+
+    package func deferIndexForLibraryInventory() {
+        guard !isReleased, libraryInventory == nil else { return }
+        libraryInventory = StartupBackgroundWorkGate(fallbackDelay: .seconds(12))
+    }
+
+    package func homeLoadSettled() {
+        libraryInventory?.release()
+        libraryInventory = nil
+        release()
+    }
+
+    package func waitForIndexWindow() async throws {
+        await waitUntilReleased()
+        try Task.checkCancellation()
+        await libraryInventory?.waitUntilReleased()
+        try Task.checkCancellation()
+        try await homeNavigation?.waitUntilSettled(deadline: .now + fallbackDelay)
     }
 
     package func waitForLaunchWindow() async throws {

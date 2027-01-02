@@ -1,6 +1,6 @@
 #if os(tvOS)
 import CoreModels
-@testable import FeatureHome
+@testable import FeatureHomeCore
 @testable import HomeBrowseKit
 import Observation
 import SwiftUI
@@ -12,7 +12,6 @@ final class HomeShareScanRefreshHostedTests: XCTestCase {
     func testHiddenChangesCoalesceAndRefreshWhenHomeReturns() async throws {
         let fixture = try await fixture()
         defer { fixture.close() }
-        try await fixture.establishBaseline()
         fixture.state.frontmost = false
         try await settle()
         for _ in 0..<3 {
@@ -46,7 +45,6 @@ final class HomeShareScanRefreshHostedTests: XCTestCase {
     func testVisibleCatalogChangesStillRespectTrailerAndNavigation() async throws {
         let fixture = try await fixture(idle: false, pollInterval: .milliseconds(100))
         defer { fixture.close() }
-        try await fixture.establishBaseline()
         fixture.status.catalogChanged(shareID: "share")
         try await settle()
         XCTAssertEqual(fixture.state.refreshes, 0)
@@ -60,6 +58,22 @@ final class HomeShareScanRefreshHostedTests: XCTestCase {
         fixture.status.scanFinished(shareID: "share")
         try await settle()
         XCTAssertEqual(fixture.state.refreshes, 1, "An unchanged completed scan is not a catalog change.")
+    }
+
+    func testFirstChangedScanRefreshesAfterNavigationWithoutWaitingForAnotherPoll() async throws {
+        let fixture = try await fixture()
+        defer { fixture.close() }
+        fixture.status.scanStarted(shareID: "other", name: "Other")
+        fixture.status.catalogChanged(shareID: "other")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(fixture.state.refreshes, 0)
+        fixture.navigation.setPressingDirection(true)
+        fixture.status.catalogChanged(shareID: "share")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(fixture.state.refreshes, 0)
+        fixture.navigation.setPressingDirection(false)
+        try await waitUntil { fixture.state.refreshes == 1 }
+        XCTAssertEqual(fixture.state.polls, 0)
     }
 
     private func fixture(
@@ -104,6 +118,7 @@ final class HomeShareScanRefreshHostedTests: XCTestCase {
 
         var body: some View {
             HomeShareScanRefreshObserver(
+                shareIDs: ["share"],
                 onRefresh: { state.refreshes += 1 }, isTrailerPlaying: state.trailerPlaying,
                 isFrontmost: state.frontmost, onPollShares: { state.polls += 1 },
                 pollInterval: pollInterval, navigationActivity: navigation
@@ -131,12 +146,6 @@ final class HomeShareScanRefreshHostedTests: XCTestCase {
                 state: state, status: status, navigation: navigation, pollInterval: pollInterval
             ))
             window.makeKeyAndVisible()
-        }
-
-        func establishBaseline() async throws {
-            status.catalogChanged(shareID: "share")
-            try await Task.sleep(for: .milliseconds(80))
-            XCTAssertEqual(state.refreshes, 0, "The cold-load baseline must not trigger a duplicate load.")
         }
 
         func close() {

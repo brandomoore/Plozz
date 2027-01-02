@@ -2,6 +2,7 @@ import XCTest
 import CoreModels
 import CoreNetworking
 @testable import FeatureHome
+@testable import FeatureHomeCore
 
 @MainActor
 final class HomeViewModelSnapshotHydrationTests: XCTestCase {
@@ -16,14 +17,15 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
                                    autoAdvance: true, autoAdvanceSeconds: 10)
         let key = HeroConfigurationKey(settings: settings)
         let writer = HomeContentStore(namespace: "fixture", directory: original)
-        writer.save(.init(latest: Array(items.prefix(30)), watchlist: items))
+        let account = resolved(FakeMediaProvider(allItems: []), accountID: "a")
+        writer.save(.init(latest: Array(items.prefix(30)), watchlist: items),
+                    previewScope: .init(accounts: [account], visibility: .default))
         writer.saveHero(Array(items.prefix(8)), for: key)
         try FileManager.default.copyItem(at: original, to: cold)
 
         for root in [original, cold] {
             let gate = HomeRefreshGate()
             let entered = expectation(description: "visibility preparation")
-            let account = resolved(FakeMediaProvider(allItems: []), accountID: "a")
             let start = ContinuousClock.now
             let home = HomeViewModel(
                 accounts: [account], layoutStore: InMemoryHomeLayoutStore(),
@@ -88,6 +90,324 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
             await load.value
             XCTAssertNil(home.state.value)
             XCTAssertEqual(provider.librariesCallCount, 0)
+        }
+    }
+
+    func testRecentOnlySnapshotCannotFollowADifferentPlexHomeViewer() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeContentStore(directory: directory)
+        let provider = FakeMediaProvider(allItems: [], kind: .plex)
+        let login = resolved(provider, accountID: "a").account
+        let first = ResolvedAccount(account: login, provider: provider, plexHomeUserID: "first")
+        let second = ResolvedAccount(account: login, provider: provider, plexHomeUserID: "second")
+        let items = makeItems(1).map { $0.taggingSource("a") }
+        let saved = HomeViewModel.Content(latest: items, recentlyAddedCandidates: items)
+        store.save(saved, previewScope: .init(accounts: [first], visibility: .default))
+        XCTAssertEqual(store.launchRows(accounts: [first], visibility: .default)?.latest.count, 1)
+        XCTAssertNil(store.launchRows(accounts: [second], visibility: .default))
+        XCTAssertNil(store.launchRows(accounts: [], visibility: .default))
+        store.save(saved)
+        XCTAssertNil(store.launchRows(accounts: [second], visibility: .default))
+        let other = resolved(FakeMediaProvider(allItems: []), accountID: "a")
+        XCTAssertNil(store.launchRows(accounts: [other], visibility: .default))
+        let resolving = HomeViewModel(accounts: [], layoutStore: InMemoryHomeLayoutStore(),
+                                      contentStore: store, accountsAreResolved: false)
+        defer { resolving.invalidate() }
+        XCTAssertNil(resolving.state.value)
+        XCTAssertEqual(store.load()?.latest, items)
+    }
+
+    func testChangedLibraryAccessDoesNotRetainUnscopedArrivalsDuringOutage() async {
+        let provider = FakeMediaProvider(allItems: [])
+        provider.latestItems = makeItems(1)
+        var visibility = HomeLibraryVisibility.default
+        let home = HomeViewModel(accounts: [resolved(provider, accountID: "a")],
+                                 layoutStore: InMemoryHomeLayoutStore(), contentStore: InMemoryHomeContentStore(),
+                                 currentVisibility: { visibility })
+        defer { home.invalidate() }
+        await home.load()
+        XCTAssertEqual(home.state.value?.latest.count, 1)
+        visibility.setEnabled(false, for: "a:private")
+        provider.librariesError = .serverUnreachable
+        provider.latestError = .serverUnreachable
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.latest.isEmpty != false)
+        XCTAssertTrue(home.state.value?.recentlyAddedCandidates?.isEmpty != false)
+    }
+
+    func testWatchlistSaveDuringHydrationPreservesTheOriginalDiscoveryScope() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeContentStore(directory: directory)
+        let viewer = resolved(FakeMediaProvider(allItems: []), accountID: "a")
+        let other = resolved(FakeMediaProvider(allItems: []), accountID: "b")
+        let recent = makeItems(1).map { $0.taggingSource("a") }
+        store.save(.init(latest: recent), previewScope: .init(accounts: [viewer], visibility: .default))
+        let watchlist = makeItems(2)
+        await HomeSnapshotPersistence().save(
+            .init(watchlist: watchlist), generation: 1, to: store,
+            preservePreviousWatchlist: false, excludingUnconfirmedContinueWatchingIDs: []
+        )
+        XCTAssertEqual(store.launchRows(accounts: [viewer], visibility: .default)?.latest, recent)
+        XCTAssertEqual(store.launchRows(accounts: [other], visibility: .default)?.latest, [])
+        XCTAssertEqual(store.load()?.watchlist, watchlist)
+    }
+
+    func testPartialWithdrawalLeavesOnlyUnavailableCardsInOpenBrowserAndNeverRestoresRemovedCards() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeContentStore(directory: directory)
+        let down = FakeMediaProvider(allItems: [])
+        down.latestError = .serverUnreachable
+        let empty = FakeMediaProvider(allItems: [])
+        let resume = HomeRefreshGate()
+        defer { resume.open() }
+        empty.continueWatchingGate = { await resume.wait() }
+        let accounts = [resolved(down, accountID: "down"), resolved(empty, accountID: "empty")]
+        let cards = [makeItems(1)[0].taggingSource("down"), makeItems(2)[1].taggingSource("empty")]
+        let id = HomeRowID.global(.recentlyAdded)
+        let visibility = HomeLibraryVisibility(rowCustomization: .init(defaults: .custom, order: [id], shown: [id]))
+        store.save(.init(latest: cards, recentlyAddedCandidates: cards),
+                   previewScope: .init(accounts: accounts, visibility: visibility))
+        let home = HomeViewModel(accounts: accounts, layoutStore: InMemoryHomeLayoutStore(), contentStore: store,
+                                 currentVisibility: { visibility })
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == id })
+        let browser = home.browseRow(.init(choice: choice, source: .home(.init(kind: .recentlyAdded, items: cards))))
+        XCTAssertEqual(browser.items.count, 2)
+        let load = Task { await home.load(showLoadingState: false) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while home.state.value?.latest.count != 1, .now < deadline { await Task.yield() }
+        XCTAssertTrue(home.isRefreshing)
+        XCTAssertEqual(browser.items.map(\.id), [cards[0].id])
+        home.invalidate()
+        resume.open()
+        await load.value
+        let restored = store.launchRows(accounts: accounts, visibility: visibility)
+        XCTAssertFalse(restored?.latest.contains(cards[1]) == true)
+        XCTAssertFalse(restored?.recentlyAddedCandidates?.contains(cards[1]) == true)
+    }
+
+    func testPartialOutageKeepsOnlyUnreachableAccountsRecentCards() async {
+        let down = FakeMediaProvider(allItems: [])
+        down.latestError = .serverUnreachable
+        let empty = FakeMediaProvider(allItems: [])
+        empty.libraryItems = [.init(id: "movies", title: "Movies", kind: .movie)]
+        let cards = [makeItems(1)[0].taggingSource("down"), makeItems(2)[1].taggingSource("empty")]
+        let published = expectation(description: "Only confirmed discovery cards can leave Home")
+        let home = HomeViewModel(
+            accounts: [resolved(down, accountID: "down"), resolved(empty, accountID: "empty")],
+            layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: InMemoryHomeContentStore(.init(latest: cards, recentlyAddedCandidates: cards)),
+            contentPublisher: { _, latest in
+                XCTAssertTrue(latest.isEmpty)
+                published.fulfill()
+            }
+        )
+        defer { home.invalidate() }
+        await home.load(showLoadingState: false)
+        XCTAssertEqual(home.state.value?.latest.map(\.id), [cards[0].id])
+        XCTAssertEqual(home.state.value?.recentlyAddedCandidates?.map(\.id), [cards[0].id])
+        await fulfillment(of: [published], timeout: 3)
+    }
+
+    func testDeniedIndexPeerCannotHideAnAccessibleArrival() async throws {
+        let owner = FakeMediaProvider(allItems: [])
+        owner.latestItems = [MediaItem(id: "arrival", title: "Arrival", kind: .movie)]
+        let peer = FakeMediaProvider(allItems: [])
+        let inventory = HomeRefreshGate()
+        defer { inventory.open() }
+        peer.librariesGate = { await inventory.wait() }
+        peer.librariesError = .accessRestricted
+        let home = HomeViewModel(
+            accounts: [resolved(owner, accountID: "owner"), resolved(peer, accountID: "peer")],
+            layoutStore: InMemoryHomeLayoutStore(), contentStore: InMemoryHomeContentStore(),
+            identitySources: { _ in [MediaSourceRef(accountID: "peer", itemID: "copy", kind: .movie)] }
+        )
+        defer { home.invalidate() }
+        let load = Task { await home.load() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while home.state.value?.latest.isEmpty != false, .now < deadline { await Task.yield() }
+        XCTAssertTrue(home.state.value?.latest.first?.allSourceAccountIDs.contains("peer") == true)
+        inventory.open()
+        await load.value
+        let content = try XCTUnwrap(home.state.value)
+        XCTAssertEqual(content.latest.map(\.id), ["arrival"])
+        XCTAssertEqual(content.latest.first?.allSourceAccountIDs, ["owner"])
+        XCTAssertEqual(content.recentlyAddedCandidates?.first?.allSourceAccountIDs, ["owner"])
+    }
+
+    func testLateAccessDenialRevokesRetainedCardsBeforeRefreshEnds() async throws {
+        let provider = FakeMediaProvider(allItems: [])
+        let inventory = HomeRefreshGate()
+        let resume = HomeRefreshGate()
+        defer { inventory.open(); resume.open() }
+        provider.librariesGate = { await inventory.wait() }
+        provider.librariesError = .accessRestricted
+        provider.latestError = .serverUnreachable
+        provider.continueWatchingGate = { await resume.wait() }
+        let items = makeItems(1).map { $0.taggingSource("a") }
+        let home = makeViewModel(provider: provider, contentStore: InMemoryHomeContentStore(
+            .init(latest: items, recentlyAddedCandidates: items)
+        ))
+        defer { home.invalidate() }
+        let load = Task { await home.load(showLoadingState: false) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while home.rowFailures[.recentlyAdded] == nil, .now < deadline { await Task.yield() }
+        XCTAssertEqual(home.state.value?.latest.count, 1)
+        inventory.open()
+        while home.rowFailures[.libraries] == nil, .now < deadline { await Task.yield() }
+        XCTAssertEqual(home.rowFailures[.libraries], .accessRestricted)
+        XCTAssertTrue(home.isRefreshing)
+        XCTAssertTrue(home.state.value?.latest.isEmpty == true)
+        XCTAssertTrue(home.state.value?.recentlyAddedCandidates?.isEmpty != false)
+        resume.open()
+        await load.value
+    }
+
+    func testConfirmedEmptyRecentClearsDiskEvenWhenInventoryFails() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeContentStore(directory: directory)
+        let provider = FakeMediaProvider(allItems: [])
+        provider.librariesError = .serverUnreachable
+        let accounts = [resolved(provider, accountID: "a")]
+        store.save(.init(latest: makeItems(1)), previewScope: .init(accounts: accounts, visibility: .default))
+        let home = HomeViewModel(accounts: accounts, layoutStore: InMemoryHomeLayoutStore(), contentStore: store)
+        defer { home.invalidate() }
+        XCTAssertEqual(home.state.value?.latest.count, 1)
+        await home.loadIfNeeded(for: .default)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while store.cachedRows?.latest.isEmpty == false, .now < deadline { await Task.yield() }
+        XCTAssertNil(store.launchRows(accounts: accounts, visibility: .default))
+    }
+
+    func testSwitchingProfilesDuringRefreshDoesNotRestoreWithdrawnPreviews() async throws {
+        for denied in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let original = root.appendingPathComponent("original")
+            let cold = root.appendingPathComponent("cold")
+            let store = HomeContentStore(directory: original)
+            let provider = FakeMediaProvider(allItems: [])
+            let resume = HomeRefreshGate()
+            defer { resume.open() }
+            provider.continueWatchingGate = { await resume.wait() }
+            if denied {
+                provider.librariesError = .accessRestricted
+                provider.latestError = .serverUnreachable
+            }
+            let accounts = [resolved(provider, accountID: "a")]
+            let items = makeItems(1).map { $0.taggingSource("a") }
+            store.save(.init(latest: items, recentlyAddedCandidates: items),
+                       previewScope: .init(accounts: accounts, visibility: .default))
+            let home = HomeViewModel(accounts: accounts, layoutStore: InMemoryHomeLayoutStore(), contentStore: store)
+            XCTAssertEqual(home.state.value?.latest.count, 1)
+            let load = Task { await home.load(showLoadingState: false) }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while home.state.value?.latest.isEmpty != true, .now < deadline { await Task.yield() }
+            XCTAssertTrue(home.isRefreshing)
+            XCTAssertTrue(home.state.value?.latest.isEmpty == true)
+            home.invalidate()
+            resume.open()
+            await load.value
+            try FileManager.default.copyItem(at: original, to: cold)
+            let restored = HomeContentStore(directory: cold).load()
+            XCTAssertTrue(restored?.latest.isEmpty != false)
+            XCTAssertTrue(restored?.recentlyAddedCandidates?.isEmpty != false)
+        }
+    }
+
+    func testPartialInventoryOutageKeepsOnlyUnreachableLibraryPreviews() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeContentStore(directory: directory)
+        let down = FakeMediaProvider(allItems: [])
+        down.librariesError = .serverUnreachable
+        let empty = FakeMediaProvider(allItems: [])
+        let accounts = [resolved(down, accountID: "down"), resolved(empty, accountID: "empty")]
+        let libraries = accounts.map { AggregatedLibrary(
+            library: .init(id: "movies", title: "Movies", kind: .movie), account: $0.account
+        ) }
+        let rows = libraries.map { HomeRowID.library($0.key, kind: .recentlyAdded) }
+        let visibility = HomeLibraryVisibility(rowCustomization: .init(defaults: .custom, order: rows, shown: Set(rows)))
+        let groups = libraries.map { library in
+            HomeLibrarySectionGroup(library: library, sections: [
+                .recentlyAdded(in: library.library, items: makeItems(1).map { $0.taggingSource(library.accountID) })
+            ])
+        }
+        store.save(.init(libraries: libraries, mergeLibraries: false, librarySections: groups),
+                   previewScope: .init(accounts: accounts, visibility: visibility))
+        let home = HomeViewModel(accounts: accounts, layoutStore: InMemoryHomeLayoutStore(), contentStore: store,
+                                 currentVisibility: { visibility })
+        defer { home.invalidate() }
+        await home.loadIfNeeded(for: visibility)
+        let retained = try XCTUnwrap(home.state.value?.librarySections.first)
+        XCTAssertEqual(retained.id, libraries[0].key)
+        XCTAssertEqual(retained.cardCount, 1)
+        XCTAssertEqual(retained.failures[.recentlyAdded], .serverUnreachable)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while store.cachedRows?.libraries.count == 2, .now < deadline { await Task.yield() }
+        let restored = store.launchRows(accounts: accounts, visibility: visibility)
+        XCTAssertEqual(restored?.librarySections.map(\.id), [libraries[0].key])
+    }
+
+    func testRecentOutageRetainsCardsAndReportsFailureEvenWhenOtherRowsSucceed() async throws {
+        let provider = FakeMediaProvider(allItems: [])
+        provider.latestItems = makeItems(2)
+        provider.continueWatchingItems = makeItems(1)
+        let home = makeViewModel(provider: provider, contentStore: InMemoryHomeContentStore())
+        defer { home.invalidate() }
+        await home.load()
+        provider.latestError = .serverUnreachable
+        await home.load(showLoadingState: false)
+        let rows = HomeRow.rows(for: try XCTUnwrap(home.state.value), isLibraryVisible: { _ in true },
+                                loadingRows: home.loadingRows, failures: home.rowFailures)
+        let recent = try XCTUnwrap(rows.first { $0.kind == .recentlyAdded })
+        XCTAssertEqual(recent.items.count, 2)
+        let status = try XCTUnwrap(home.refreshStatus(for: recent))
+        XCTAssertFalse(status.isRefreshing)
+        XCTAssertEqual(status.failure, .serverUnreachable)
+        provider.latestError = nil
+        provider.latestItems = []
+        await home.load(showLoadingState: false)
+        XCTAssertTrue(home.state.value?.latest.isEmpty == true)
+        XCTAssertNil(home.rowFailures[.recentlyAdded])
+    }
+
+    func testEmptyInventoryAndMaskedAccessDenialRetirePersistedLibraryPreviews() async throws {
+        for denied in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let first = FakeMediaProvider(allItems: [])
+            let second = FakeMediaProvider(allItems: [])
+            first.latestError = .serverUnreachable
+            if denied {
+                first.librariesError = .serverUnreachable
+                second.librariesError = .accessRestricted
+            }
+            let accounts = [resolved(first, accountID: "first"), resolved(second, accountID: "second")]
+            let library = AggregatedLibrary(library: .init(id: "movies", title: "Movies", kind: .movie), account: accounts[1].account)
+            let items = makeItems(1).map { $0.taggingSource("second") }
+            let recent = HomeRowID.library(library.key, kind: .recentlyAdded)
+            let visibility = HomeLibraryVisibility(
+                rowCustomization: .init(defaults: .custom, order: [recent], shown: [recent])
+            )
+            let store = HomeContentStore(directory: directory)
+            store.save(.init(
+                libraries: [library], mergeLibraries: false,
+                librarySections: [.init(library: library, sections: [.recentlyAdded(in: library.library, items: items)])]
+            ), previewScope: .init(accounts: accounts, visibility: visibility))
+            let home = HomeViewModel(accounts: accounts, layoutStore: InMemoryHomeLayoutStore(), contentStore: store,
+                                     currentVisibility: { visibility })
+            defer { home.invalidate() }
+            XCTAssertEqual(home.state.value?.librarySections.first?.sections.first?.items.count, 1)
+            await home.load(showLoadingState: false)
+            XCTAssertTrue(home.state.value?.librarySections.isEmpty != false)
+            if denied { XCTAssertEqual(home.rowFailures[.libraries], .serverUnreachable) }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while store.cachedRows?.libraries.isEmpty == false, .now < deadline { await Task.yield() }
+            XCTAssertTrue(store.launchRows(accounts: accounts, visibility: visibility)?.librarySections.isEmpty != false)
         }
     }
 
@@ -177,6 +497,38 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         await home.load(showLoadingState: false)
         XCTAssertTrue(home.state.value?.continueWatching.isEmpty ?? true)
         XCTAssertNil(home.rowFailures[.continueWatching])
+    }
+
+    func testForegroundAfterCustomPublicationQueuesRefreshWhileGlobalFeedsArePending() async {
+        let gate = HomeRefreshGate()
+        defer { gate.open() }
+        let provider = GatedWatchlistProvider(allItems: makeItems(1))
+        provider.watchlistGate = { await gate.wait() }
+        provider.librariesGate = { await gate.wait() }
+        provider.latestGate = { await gate.wait() }
+        provider.continueWatchingGate = { await gate.wait() }
+        let section = CollectionSection(source: .init(
+            accountID: "a", collectionID: "collection", title: "Collection", serverUserID: provider.session.userID
+        ))
+        let visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: [section.rowID], shown: [section.rowID]),
+            collectionSections: [section]
+        )
+        let home = HomeViewModel(accounts: [resolved(provider, accountID: "a")], layoutStore: InMemoryHomeLayoutStore(),
+                                 contentStore: InMemoryHomeContentStore(), currentVisibility: { visibility })
+        defer { home.invalidate() }
+        let load = Task { await home.load() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while home.state.value?.collectionRows.first?.items.count != 1, .now < deadline { await Task.yield() }
+        XCTAssertEqual(home.state.value?.collectionRows.first?.items.count, 1)
+        XCTAssertEqual(home.pendingHeroFeeds, Set(HomeRowKind.allCases))
+        provider.allItems = makeItems(2)
+        await home.loadIfNeeded(for: visibility, forceRefresh: true)
+        gate.open()
+        await load.value
+        while home.isRefreshing, .now < deadline { await Task.yield() }
+        XCTAssertEqual(home.state.value?.collectionRows.first?.items.count, 2)
+        XCTAssertEqual(provider.librariesCallCount, 2)
     }
 
     func testForegroundAfterResumePublicationQueuesOneFreshPass() async throws {
@@ -281,6 +633,41 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertTrue(home.loadingRows.contains(.continueWatching))
         gate.open()
         await load.value
+    }
+
+    func testForegroundPublishesNewArrivalsWhileAnotherFeedIsStillPending() async throws {
+        let provider = FakeMediaProvider(allItems: [])
+        let older = MediaItem(id: "older", title: "Older", kind: .movie)
+        provider.latestItems = [older]
+        let home = makeViewModel(provider: provider, contentStore: InMemoryHomeContentStore())
+        defer { home.invalidate() }
+        await home.load()
+        let latest = HomeRefreshGate()
+        let history = HomeRefreshGate()
+        defer { latest.open(); history.open() }
+        provider.latestGate = { await latest.wait() }
+        provider.continueWatchingGate = { await history.wait() }
+        provider.latestItems = [.init(id: "new", title: "New", kind: .movie), older]
+        let refresh = Task { await home.loadIfNeeded(for: .default, trigger: "foreground", forceRefresh: true) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !home.isRefreshing, .now < deadline { await Task.yield() }
+        func recent() throws -> HomeRow {
+            let rows = HomeRow.rows(for: try XCTUnwrap(home.state.value), isLibraryVisible: { _ in true },
+                                    loadingRows: home.loadingRows, failures: home.rowFailures)
+            return try XCTUnwrap(rows.first { $0.kind == .recentlyAdded })
+        }
+        XCTAssertEqual(try recent().items.map(\.id), ["older"])
+        XCTAssertTrue(try XCTUnwrap(home.refreshStatus(for: recent())).isRefreshing)
+        latest.open()
+        while home.state.value?.latest.first?.id != "new", .now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(try recent().items.map(\.id), ["new", "older"])
+        XCTAssertFalse(try XCTUnwrap(home.refreshStatus(for: recent())).isRefreshing)
+        XCTAssertTrue(home.isRefreshing)
+        history.open()
+        await refresh.value
+        XCTAssertEqual(try recent().items.map(\.id), ["new", "older"])
     }
 
     func testLatestPublishesBeforeSlowContinueWatchingCompletes() async {
@@ -873,17 +1260,17 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         let deadline = Date().addingTimeInterval(1)
         while Date() < deadline {
             let published = await progress.count
-            if provider.requestedPages.count == 5, published == 4 { break }
+            if provider.requestedPages.count == 3, published == 4 { break }
             await Task.yield()
         }
-        XCTAssertEqual(provider.requestedPages.count, 5)
+        XCTAssertEqual(provider.requestedPages.count, 3)
         let beforeCancellation = await progress.count
         XCTAssertEqual(beforeCancellation, 4, "All initial feed callbacks must settle before cancellation.")
         load.cancel()
         gate.open()
         _ = await load.value
         let afterCancellation = await progress.count
-        XCTAssertEqual(provider.requestedPages.count, 5)
+        XCTAssertEqual(provider.requestedPages.count, 3)
         XCTAssertEqual(afterCancellation, beforeCancellation)
     }
 
@@ -1717,12 +2104,14 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         let cold = directory.appendingPathComponent("cold")
         var cached = snapshot(cwIDs: ["last-session-resume"])
         cached.latest = [MediaItem(id: "discovery", title: "Discovery", kind: .movie)]
-        HomeContentStore(directory: original).save(cached)
-        try FileManager.default.copyItem(at: original, to: cold)
         let provider = FakeMediaProvider(allItems: [])
+        let accounts = [resolved(provider, accountID: "a")]
+        HomeContentStore(directory: original).save(cached, previewScope: .init(accounts: accounts, visibility: .default))
+        try FileManager.default.copyItem(at: original, to: cold)
         provider.continueWatchingError = .serverUnreachable
         provider.latestError = .serverUnreachable
-        let home = makeViewModel(provider: provider, contentStore: HomeContentStore(directory: cold))
+        let home = HomeViewModel(accounts: accounts, layoutStore: InMemoryHomeLayoutStore(),
+                                 contentStore: HomeContentStore(directory: cold))
         defer { home.invalidate() }
         XCTAssertNil(home.state.value)
 
@@ -1733,6 +2122,15 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertFalse(home.hasLiveContinueWatching)
         XCTAssertEqual(home.rowFailures[.continueWatching], .serverUnreachable)
     }
+}
+
+private final class GatedWatchlistProvider: FakeMediaProvider, WatchlistProviding, @unchecked Sendable {
+    var watchlistGate: (@Sendable () async -> Void)?
+    func watchlist() async throws -> [MediaItem] {
+        await watchlistGate?()
+        return []
+    }
+    func setWatchlisted(_ on: Bool, item: MediaItem) async throws { XCTFail("Unexpected watchlist write") }
 }
 
 private actor HomeProgressCounter {

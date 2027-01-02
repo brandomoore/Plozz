@@ -62,6 +62,14 @@ struct HomeTabRuntime {
         locale: Locale
     ) -> HomeViewModel {
         box.value(forKey: scopeKey, onDiscard: { $0.invalidate() }) {
+            if allowsHomeAccess(scopeKey) {
+                homeVisibility.restoreServerDefaults(accounts: accounts)
+                let visibility = homeVisibility.visibility
+                if visibility.collectionSections.contains(where: \.scansLibrary),
+                   HomeCollectionRow.plannedDefinitions(accounts: accounts, visibility: visibility).contains(where: \.scansLibrary) {
+                    startupWorkGate.deferIndexForLibraryInventory()
+                }
+            }
             let model = HomeViewModel(
                 accounts: accounts,
                 profileNamespace: profileNamespace,
@@ -128,7 +136,7 @@ struct HomeTabRuntime {
                         }
                     )
                 },
-                onInitialLiveLoadSettled: { startupWorkGate.release() },
+                onInitialLiveLoadSettled: { startupWorkGate.homeLoadSettled() },
                 droppedShows: .shared
             )
             if HardwarePerformanceTier.resolve().isLegacy {
@@ -166,7 +174,7 @@ struct HomeTabRuntime {
                 appState?.allowsHomeAccess(to: key) == true
             },
             topShelf: appState.topShelfPublication,
-            startupWorkGate: appState.startupBackgroundWorkGate,
+            startupWorkGate: appState.homeWorkGate,
             locale: appState.profileSettings.appLanguageModel.locale ?? .autoupdatingCurrent
         )
         let initialVisibility = visibilityModel.visibility

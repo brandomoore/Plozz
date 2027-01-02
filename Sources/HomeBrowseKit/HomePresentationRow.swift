@@ -164,10 +164,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                         section.items = HomeRecentlyAddedPolicy.items(
                             section.items, hideWatched: visibility.hideWatchedRecentlyAdded
                         )
-                        row = .init(
-                            section: section, isLoading: row.isLoading, failure: row.failure,
-                            browseItem: row.browseItem, issue: row.issue, collectionCardStyle: row.collectionCardStyle
-                        )
+                        row.section = section
                     }
                     guard !row.section.items.isEmpty || row.isLoading || row.failure != nil else { continue }
                     if row.id == "pending-hubs" {
@@ -230,21 +227,24 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                 ))
             }
         }
+        lazy var homeFeeds: [HomeGlobalRow: [MediaItem]] = [
+            .continueWatching: content.continueWatching,
+            .comingSoon: upcoming.sourceItems(for: .comingSoon, visibility: visibility),
+            .upcoming: upcoming.sourceItems(for: .upcoming, visibility: visibility),
+            .watchlist: content.watchlist,
+            .recentlyAdded: HomeRecentlyAddedPolicy.items(
+                content.recentlyAddedCandidates ?? content.latest,
+                hideWatched: visibility.hideWatchedRecentlyAdded, limit: .max
+            )
+        ]
         for var row in content.collectionRows {
             guard let definition = visibility.collectionSections.first(where: {
                 $0.id == row.definition.id && $0.sources == row.definition.sources && $0.query == row.definition.query
             }), definition.sources.contains(where: { $0.libraryKey.map(visibility.isEnabled) != false }) else { continue }
             row.definition = definition
-            row = row.resolving(home: [
-                .continueWatching: content.continueWatching,
-                .comingSoon: upcoming.sourceItems(for: .comingSoon, visibility: visibility),
-                .upcoming: upcoming.sourceItems(for: .upcoming, visibility: visibility),
-                .watchlist: content.watchlist,
-                .recentlyAdded: HomeRecentlyAddedPolicy.items(
-                    content.recentlyAddedCandidates ?? content.latest,
-                    hideWatched: visibility.hideWatchedRecentlyAdded, limit: .max
-                )
-            ], visibility: visibility, serverInfo: serverInfo, identitySources: identitySources)
+            if definition.sources.contains(where: { $0.home != nil }) {
+                row = row.resolving(home: homeFeeds, visibility: visibility, serverInfo: serverInfo, identitySources: identitySources)
+            }
             if !definition.sources.contains(where: \.isAccountWideHistory) {
                 row.items = row.items.filter { $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
             }
@@ -306,7 +306,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                 return Self(choice: choice, source: .home(row), appearance: appearance)
             case .liveTV, .releases:
                 return Self(choice: choice, source: entry.source, appearance: appearance)
-            case let .library(row):
+            case var .library(row):
                 var section = row.section.resolvingCollectionCovers(presentation.collectionCoverLayout(
                     at: LibraryPresentationSettings.collectionCoverAddress(for: entry.id)
                 ))
@@ -317,16 +317,14 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                         browseID: section.browseID, hasMore: section.hasMore
                     )
                 }
-                let issue = row.issue.map {
+                row.section = section
+                row.issue = row.issue.map {
                     HomeSectionIssue(
                         choice: choice, reason: $0.reason, serverName: $0.serverName, providerKind: $0.providerKind
                     )
                 }
-                return Self(choice: choice, source: .library(.init(
-                    section: section,
-                    isLoading: row.isLoading, failure: row.failure, browseItem: row.browseItem,
-                    issue: issue, collectionCardStyle: appearance.style ?? row.collectionCardStyle
-                )), appearance: appearance)
+                row.collectionCardStyle = appearance.style ?? row.collectionCardStyle
+                return Self(choice: choice, source: .library(row), appearance: appearance)
             }
         }
     }

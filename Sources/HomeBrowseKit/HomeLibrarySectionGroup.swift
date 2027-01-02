@@ -22,9 +22,11 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
     }
 
     public struct Row: Identifiable, Equatable, Sendable {
-        public let section: LibrarySection
-        public let isLoading: Bool
-        public let failure: AppError?
+        public internal(set) var section: LibrarySection
+        public let isPending: Bool
+        public let refreshFailure: AppError?
+        public var isLoading: Bool { isPending && section.items.isEmpty }
+        public var failure: AppError? { section.items.isEmpty ? refreshFailure : nil }
         public var browseItem: MediaItem? = nil
         public var issue: HomeSectionIssue? = nil
         public var collectionCardStyle: CollectionSection.CardStyle? = nil
@@ -46,8 +48,8 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
             collectionCardStyle: CollectionSection.CardStyle? = nil
         ) {
             self.section = section
-            self.isLoading = isLoading && section.items.isEmpty
-            self.failure = section.items.isEmpty ? failure : nil
+            self.isPending = isLoading
+            self.refreshFailure = failure
             self.browseItem = browseItem
             self.issue = issue
             self.collectionCardStyle = collectionCardStyle
@@ -60,7 +62,7 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
             let completed = sections.filter {
                 (LibraryHomeRowKind(rawValue: $0.id) ?? .hubs) == kind
             }
-            result += completed.map { Row(section: $0, isLoading: false, failure: nil) }
+            result += completed.map { Row(section: $0, isLoading: loadingRows.contains(kind), failure: failures[kind]) }
             guard completed.isEmpty else { continue }
             guard loadingRows.contains(kind) || failures[kind] != nil else { continue }
             let row = Row(

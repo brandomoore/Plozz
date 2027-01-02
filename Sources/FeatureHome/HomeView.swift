@@ -496,6 +496,7 @@ public struct HomeView: View {
                                                     && presentation.id == presentationRows.first?.id,
                                                 onBrowse: browseAction(for: presentation)
                                             )
+                                            .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
                                             .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
                                             .mediaItemActionContext(.init(isWatchHistoryRow: presentation.isWatchHistoryRow))
                                         case let .releases(releases):
@@ -507,6 +508,7 @@ public struct HomeView: View {
                                         case let .library(row):
                                             libraryRowView(row, onBrowse: browseAction(for: presentation),
                                                            isCustom: presentation.choice.collectionSection != nil)
+                                                .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
                                                 .mediaItemActionContext(.init(isWatchHistoryRow: presentation.isWatchHistoryRow))
                                                 .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
                                         case let .liveTV(channels):
@@ -650,14 +652,9 @@ public struct HomeView: View {
                 ? AmbientGradientBackground.fullscreenHeroTintSaturation : 1,
             isHome: true
         )
-        .background(
-            HomeShareScanRefreshObserver(
-                onRefresh: { viewModel.setNeedsRefresh() },
-                isTrailerPlaying: heroTrailerController.isPlaying,
-                isFrontmost: heroIsFrontmost,
-                onPollShares: onPollShares,
-                navigationActivity: viewModel.navigationActivity
-            )
+        .refreshHomeAfterShareChanges(
+            viewModel, isFrontmost: heroIsFrontmost,
+            isTrailerPlaying: heroTrailerController.isPlaying, onPollShares: onPollShares
         )
         .refreshHomeAtContentBoundaries(viewModel, visibility: visibility.visibility, isVisible: heroIsFrontmost && scenePhase == .active)
         .contentRefreshSurface(
@@ -1159,15 +1156,6 @@ public struct HomeView: View {
         return { onBrowse(.row(viewModel.browseRow(row))) }
     }
 
-    private var continueWatchingRefreshStatus: MediaRowRefreshStatus {
-        .init(
-            isRefreshing: viewModel.isRefreshingContinueWatching,
-            failure: viewModel.rowFailures[.continueWatching],
-            report: viewModel.continueWatchingDiagnostic.map(PlaybackDiagnosticReport.library),
-            onRetry: { Task { await viewModel.load(showLoadingState: false) } }
-        )
-    }
-
     @ViewBuilder
     private func homeRowContent(
         _ row: HomeRow, reservesLoadingFocus: Bool, onBrowse: (() -> Void)?
@@ -1187,7 +1175,6 @@ public struct HomeView: View {
             )
             .browsingRow(row.items.isEmpty ? nil : onBrowse)
             .environment(\.plozzArtworkArea, .continueWatching)
-            .environment(\.mediaRowRefreshStatus, continueWatchingRefreshStatus)
         case .watchlist:
             MediaRowView(
                 title: row.displayName,
@@ -1564,7 +1551,7 @@ public struct HomeView: View {
                     )
                     .browsingRow(row.items.isEmpty ? nil : onBrowse)
                     .environment(\.plozzArtworkArea, .continueWatching)
-                    .environment(\.mediaRowRefreshStatus, continueWatchingRefreshStatus)
+                    .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
                 case .watchlist:
                     MediaRowView(
                         title: row.displayName,
@@ -1597,6 +1584,7 @@ public struct HomeView: View {
                     )
                     .adaptingPersonalVideoSlots(row.layoutOverride == nil)
                     .browsingRow(row.items.isEmpty ? nil : onBrowse)
+                    .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
                     .environment(\.plozzLandscapeTitleLogo, presentation?.appearance.titleLogo ?? .off)
                 case .libraries:
                     if row.loadingPlaceholderCount > 0 {
@@ -1667,6 +1655,7 @@ public struct HomeView: View {
                 )
                 .adaptingPersonalVideoSlots(row.usesPersonalVideoLayout)
                 .browsingRow(row.isLoading ? nil : onBrowse)
+                .environment(\.mediaRowRefreshStatus, viewModel.refreshStatus(for: row))
                 .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
             }
         }
@@ -1852,91 +1841,6 @@ private struct HomeWatchlistRefreshObserver: View {
 
     private func membershipChanged() {
         if legacyTV { revision = (revision ?? 0) &+ 1 } else { refreshMembership() }
-    }
-}
-
-struct HomeShareScanRefreshObserver: View {
-    let onRefresh: () -> Void
-    let isTrailerPlaying: Bool
-    let isFrontmost: Bool
-    let onPollShares: () -> Void
-
-    @Environment(ShareScanStatusModel.self) private var status: ShareScanStatusModel?
-    @Environment(\.scenePhase) private var scenePhase
-
-    var pollInterval: Duration = .seconds(120)
-
-    let navigationActivity: HomeNavigationActivity
-
-    @State private var hasPendingChange = false
-
-    /// The first scan establishes the baseline rather than announcing a change.
-    @State private var hasChangeBaseline = false
-
-    @State private var nextPollAt: ContinuousClock.Instant?
-
-    private func refreshIfSafe() {
-        guard isFrontmost, scenePhase == .active else { return }
-        guard hasPendingChange && isSafeToRefresh else { return }
-        hasPendingChange = false
-        onRefresh()
-    }
-
-    private var isSafeToRefresh: Bool {
-        !isTrailerPlaying && navigationActivity.isIdle(for: Self.idleGrace)
-    }
-
-    /// A scan without changes must not invalidate Home.
-    private var latestChangeAt: Date? {
-        status?.byShare.values.compactMap(\.lastChangeAt).max()
-    }
-
-    private var hasShares: Bool { !(status?.byShare.isEmpty ?? true) }
-    private var pollingEnabled: Bool { hasShares && isFrontmost && scenePhase == .active }
-
-    private struct PollingState: Hashable {
-        let enabled: Bool
-        let trailerPlaying: Bool
-    }
-
-    private static let idleGrace: Duration = .seconds(30)
-
-    var body: some View {
-        Color.clear
-            .frame(width: 0, height: 0)
-            .onChange(of: latestChangeAt) { oldValue, newValue in
-                guard newValue != nil, newValue != oldValue else { return }
-                guard hasChangeBaseline else {
-                    hasChangeBaseline = true
-                    return
-                }
-                // Keep changes that arrive during interaction. They may not be
-                // announced again.
-                hasPendingChange = true
-                refreshIfSafe()
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { refreshIfSafe() }
-            }
-            .onChange(of: isFrontmost) { _, frontmost in
-                if frontmost { refreshIfSafe() }
-            }
-            .task(id: PollingState(enabled: pollingEnabled, trailerPlaying: isTrailerPlaying)) {
-                guard pollingEnabled else { return }
-                while !Task.isCancelled {
-                    // Retain the deadline while covered so an overdue poll runs
-                    // only once on return.
-                    let deadline = nextPollAt ?? .now.advanced(by: pollInterval)
-                    nextPollAt = deadline
-                    try? await Task.sleep(until: deadline, clock: .continuous)
-                    guard !Task.isCancelled, pollingEnabled else { return }
-                    nextPollAt = .now.advanced(by: pollInterval)
-                    onPollShares()
-                    refreshIfSafe()
-                }
-            }
-
-            .accessibilityHidden(true)
     }
 }
 

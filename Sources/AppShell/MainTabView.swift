@@ -1819,7 +1819,7 @@ struct MainTabView: View {
             libraryNavigationEntryOverride = .music
         }
         .task(id: accounts.map(\.account.id), priority: .utility) {
-            do { try await homeRuntime.waitForBackgroundWork() }
+            do { try await homeRuntime.startupWorkGate.waitForIndexWindow() }
             catch is CancellationError { return }
             catch { assertionFailure("Unexpected Home navigation error: \(error)"); return }
             guard !Task.isCancelled else { return }

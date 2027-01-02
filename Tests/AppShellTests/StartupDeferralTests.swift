@@ -215,6 +215,31 @@ final class StartupDeferralTests: XCTestCase {
         XCTAssertNotNil(homeBox.existingValue(forKey: appState.currentHomeScopeKey))
     }
 
+    func testProfileSelectionGetsItsOwnWindowAfterLaunchFallbackAndPreviousHome() async throws {
+        let (store, registry) = try makeSeededStore()
+        let profiles = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        let first = profiles.activeProfileID
+        profiles.setActiveAccountIDs(["acct-1"], for: first)
+        let second = profiles.add(name: "Guest", activeAccountIDs: ["acct-1"], isAwaitingSetup: false).id
+        profiles.markFirstRunProfileSetupComplete()
+        let app = AppState(accountStore: store, registry: registry, profilesModel: profiles)
+        app.bootstrap()
+        app.startupBackgroundWorkGate.release()
+        let box = LazyViewState<HomeViewModel>()
+        defer { box.discard { $0.invalidate() } }
+        for id in [first, second] {
+            app.profileFlow.requestProfileSelection()
+            app.profileFlow.selectProfileFromPicker(to: id)
+            XCTAssertEqual(profiles.activeProfileID, id)
+            let gate = app.homeWorkGate
+            XCTAssertFalse(gate.isReleased)
+            let load = try XCTUnwrap(HomeTabRuntime.preloadHomeIfAuthorized(appState: app, homeViewModelBox: box))
+            await load.value
+            XCTAssertTrue(gate.isReleased)
+            XCTAssertTrue(app.homeWorkGate === gate)
+        }
+    }
+
     func testCatalogReadinessKeepsThePreloadedHomeAndItsInFlightShelves() async throws {
         let started = expectation(description: "Home started fetching a shelf")
         let (release, continuation) = AsyncStream<Void>.makeStream()

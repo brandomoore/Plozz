@@ -74,6 +74,15 @@ public struct HomeRowPage: Sendable {
     }
 }
 
+extension LibrarySection {
+    package static func recentlyAdded(in library: MediaLibrary, items: [MediaItem], hasMore: Bool = false) -> Self {
+        Self(
+            id: "recentlyAdded", title: "Recently Added in \(library.title)",
+            localizedTitle: "Recently Added in \(library.title)", style: .poster, items: items, hasMore: hasMore
+        )
+    }
+}
+
 public extension MediaProvider {
     package func homeRecentSection(
         in library: MediaLibrary, limit: Int, hideWatched: Bool
@@ -83,10 +92,7 @@ public extension MediaProvider {
             limit: HomeRecentlyAddedPolicy.requestLimit(limit, hideWatched: hideWatched)
         )
         let items = hideWatched ? try await recentlyAddedWatchState(page.items) : page.items
-        return items.isEmpty ? [] : [LibrarySection(
-            id: "recentlyAdded", title: "Recently Added in \(library.title)",
-            localizedTitle: "Recently Added in \(library.title)", style: .poster, items: items
-        )]
+        return items.isEmpty ? [] : [.recentlyAdded(in: library, items: items)]
     }
 
     package func homeRecommendations(

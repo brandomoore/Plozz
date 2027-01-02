@@ -9,6 +9,7 @@ titles in different layouts. The arrangement follows the profile through
 ## Sub-features
 
 - `home-browse` Open a title, jump into a [library](libraries.md) or tune a [live channel](live-tv.md).
+- `home-refresh` See new arrivals on return without waiting for unrelated rows.
 - `home-actions` Act on a single title without editing the row.
 - `home-see-all` Browse past a row's preview, sort or filter the full row and return to your place on Home.
 - `home-hero` Choose what gets featured, how often it changes and whether trailers play automatically.
@@ -42,6 +43,28 @@ for a card’s menu. Depending on the source and title, change its
 without changing the server. Replace a poster on the server without changing
 its URL, then refresh and check the new image. Network shares read a local
 index, so use a share scan instead.
+
+### Check for new arrivals
+
+On Apple TV, iPhone and iPad, leave Home and add a title to a source
+that feeds **Recently Added**. Bring the app back. Previously loaded cards
+remain usable while the row heading shows a refresh indicator. The new
+title should appear without leaving Home again, even if another row is
+still loading. If a source is unavailable, open the warning beside the
+retained cards for details and retry.
+
+For [network shares](network-shares.md), wait for the scan to find the
+change. Pause navigation and stop any trailer; the row should update
+without a second scan. An unchanged scan shouldn't disturb your place.
+
+Switch between two populated profiles with different libraries and custom
+rows. Only the destination's previews should appear. Navigate while they
+refresh. A returning server can replace a preview without moving focus;
+a confirmed empty row or lost access must clear its cards. Switch away
+before the last row finishes, then switch back. Withdrawn previews must
+stay gone, but a title confirmed by another accessible source should remain.
+If **See all** is open on a cached Recently Added row, check that withdrawn
+titles disappear there too, even while the full list is still loading.
 
 ### See all titles in a row
 

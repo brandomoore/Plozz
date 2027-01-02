@@ -120,7 +120,14 @@ public actor HomeContentPager {
         let loader = loader
         let current = cursors
         let concurrency = 3
-        let requests = ConcurrencyLimiter(limit: concurrency)
+        // Overlap independent library servers without increasing any one server's page window.
+        let servers = Set(sources.compactMap { source -> String? in
+            guard case .library = source.feed, let account = source.accountID,
+                  let id = serverInfo[account]?.serverID, !id.isEmpty else { return nil }
+            return id
+        })
+        let requestLimit = servers.count > 1 && servers.count == sources.count ? 2 * concurrency : concurrency
+        let requests = ConcurrencyLimiter(limit: requestLimit)
         let completed = try await withThrowingTaskGroup(of: (Int, Cursor).self) { group in
             let fetch: @Sendable (Int) async throws -> (Int, Cursor) = { index in
                 var cursor = current[index]
@@ -217,7 +224,7 @@ public actor HomeContentPager {
                 return (index, cursor)
             }
             var queued = 0
-            for index in sources.indices.prefix(concurrency) {
+            for index in sources.indices.prefix(requestLimit) {
                 group.addTask { try await fetch(index) }
                 queued += 1
             }
@@ -233,9 +240,9 @@ public actor HomeContentPager {
             return next
         }
         try Task.checkCancellation()
-        let interleaved = Self.interleave(completed.map(\.emitted))
-        let merged = sources.count == 1 ? interleaved
-            : MediaItemMerger.merge(interleaved, serverInfo: { serverInfo[$0] }, identitySources: identitySources)
+        let merged = sources.count == 1 ? completed[0].emitted : MediaItemMerger.merge(
+            Self.interleave(completed.map(\.emitted)), serverInfo: { serverInfo[$0] }, identitySources: identitySources
+        )
         try Task.checkCancellation()
         cursors = completed
         items = merged
@@ -286,11 +293,15 @@ public actor HomeContentPager {
                 let sources = sources
                 let loader = loader
                 let filtersInventory = filtersInventory
+                @Sendable func pageSize(_ source: HomeContentSource) -> Int {
+                    // Align library pages across overlapping mixes so the session can reuse them.
+                    if !filtersInventory, case .library = source.feed { return min(20, limit) }
+                    return Self.requestSize(for: source, batchSize: filtersInventory ? source.inventoryPageLimit : batchSize)
+                }
                 let fetch: @Sendable ((Int, Int)) async -> (Int, Result<HomeRowPage, AppError>) = { request in
                     do {
                         let source = sources[request.0]
-                        let size = Self.requestSize(for: source, batchSize: filtersInventory ? source.inventoryPageLimit : batchSize)
-                        return (request.0, .success(try await loader(source, request.1, size)))
+                        return (request.0, .success(try await loader(source, request.1, pageSize(source))))
                     } catch {
                         return (request.0, .failure(
                             error is CancellationError ? .cancelled : (error as? AppError) ?? .invalidResponse
@@ -320,7 +331,7 @@ public actor HomeContentPager {
                     switch result {
                     case let .success(page):
                         let source = sources[index]
-                        let size = Self.requestSize(for: source, batchSize: filtersInventory ? source.inventoryPageLimit : batchSize)
+                        let size = pageSize(source)
                         guard let start = next[index].offset,
                               page.nextOffset.map({ $0 > start }) ?? true,
                               page.items.count <= size

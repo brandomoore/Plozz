@@ -19,7 +19,14 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public let style: LibrarySection.Style
     private var loadedItems: [MediaItem] = []
     public private(set) var items: [MediaItem] {
-        get { isCurrent() ? loadedItems : [] }
+        get {
+            guard isCurrent() else { return [] }
+            guard openingPreview != nil, let currentPreviewItems else { return loadedItems }
+            let current = currentPreviewItems()
+            return loadedItems.filter { item in
+                current.contains { $0.stablePresentationID == item.stablePresentationID && $0.allSourceAccountIDs == item.allSourceAccountIDs }
+            }
+        }
         set { loadedItems = newValue }
     }
     public private(set) var error: AppError?
@@ -43,6 +50,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     @ObservationIgnored private let trackerOnly: Bool
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
     @ObservationIgnored private var openingPreview: [MediaItem]?
+    @ObservationIgnored package var currentPreviewItems: (@MainActor () -> [MediaItem])?
     @ObservationIgnored private var groups: [[MediaItem]]
     @ObservationIgnored private var offsets: [Int?]
     @ObservationIgnored private var generation = 0
@@ -294,6 +302,11 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             guard token == generation else { return }
             if !isCurrent() { invalidate(); return }
             if error is CancellationError || (error as? AppError) == .cancelled { return }
+            if let failure = error as? AppError, openingPreview != nil,
+               failure.deniesLibraryAccess || failure == .notFound {
+                openingPreview = nil
+                items = []
+            }
             self.error = (error as? AppError) ?? .unknown("Home row could not be loaded")
             PlozzLog.app.error("Home row browse failed: \(HandoffDiagnostics.errorCode(self.error ?? .invalidResponse))")
         }
@@ -396,6 +409,11 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             groups = [result.items]
             hasMore = result.hasMore
             error = contentPager.sources.compactMap { result.failures[$0.id] }.first
+            if let error, openingPreview != nil, result.items.isEmpty,
+               result.failures.count == contentPager.sources.count,
+               !result.failures.values.contains(where: { $0.deniesLibraryAccess || $0 == .notFound }) {
+                throw error
+            }
             if error != nil { PlozzLog.app.error("Some custom Home row sources could not be loaded") }
             return
         }

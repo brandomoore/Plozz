@@ -12,10 +12,14 @@ than adding a second view-local foreground trigger.
 
 Home rechecks on every foreground return, including short device handoffs.
 In-app return has a separate age threshold. An accepted refresh bypasses
-Home's age check. If a load already published Continue Watching, queue one
-follow-up rather than losing the request behind unfinished rows. Background
-share catalog changes mark the next visit stale; they should not reshuffle
-a visible page. Refresh silently and keep [row publication independent](home-rows-and-loading.md#home-loading).
+Home's age check. If a load has already published a feed, queue one follow-up
+rather than losing the request behind unfinished rows. Keep [row publication
+independent](home-rows-and-loading.md#home-loading) on a return as well as at launch.
+
+For network shares, reading Home checks the local index, not the drive.
+Observe changed catalogs for the current accounts, including the first change
+after mounting Home. Coalesce updates until Home is in front, trailers are
+stopped and navigation has settled. An unchanged scan needs no reload.
 
 ## Continue Watching watch actions
 

@@ -7,6 +7,22 @@ import XCTest
 
 @MainActor
 final class HomeRowBrowseTests: XCTestCase {
+    func testOpeningPreviewSurvivesOnlyRecoverableBrowseFailures() async {
+        for failure in [AppError.serverUnreachable, .accessRestricted, .notFound] {
+            let preview = items(2)
+            let browser = HomeRowBrowseModel(title: "Shelf", snapshot: preview, loaders: [{ _, _ in throw failure }])
+            XCTAssertEqual(browser.items, preview)
+            await browser.load()
+            XCTAssertEqual(browser.error, failure)
+            XCTAssertEqual(browser.items, failure == .serverUnreachable ? preview : [])
+            let pager = HomeContentPager(sources: [.init(home: .watchlist)]) { _, _, _ in throw failure }
+            let custom = HomeRowBrowseModel(title: "Custom", snapshot: preview, contentPager: pager)
+            await custom.load()
+            XCTAssertEqual(custom.error, failure)
+            XCTAssertEqual(custom.items, failure == .serverUnreachable ? preview : [])
+        }
+    }
+
     func testTagBrowserCollectsSparseMatchesAcrossServersWithoutLeakingHiddenOrDuplicateTitles() async throws {
         let tag = "First contact"
         var seed = MediaItem(id: "seed", title: "Origin", kind: .movie, tags: [tag], providerIDs: ["Tmdb": "1"])

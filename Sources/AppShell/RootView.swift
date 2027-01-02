@@ -863,7 +863,7 @@ public struct RootView: View {
                             screenshotDirector: appState.screenshotDirector,
                             mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,
                             resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) },
-                            startupWorkGate: appState.startupBackgroundWorkGate
+                            startupWorkGate: appState.homeWorkGate
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
                         upcomingWatchlist: {

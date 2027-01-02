@@ -1,4 +1,5 @@
 import CoreModels
+import Synchronization
 import XCTest
 @testable import FeatureHomeCore
 @testable import TestSupportPerformance
@@ -105,7 +106,7 @@ final class HomeContentPagerTests: XCTestCase {
         XCTAssertEqual(metrics.items, 735)
     }
 
-    func testInventoryPrefetchKeepsOneGlobalThreeRequestCeiling() async throws {
+    func testCollectionInventoryPrefetchKeepsOneGlobalThreeRequestCeiling() async throws {
         let fixture = ContentFixture(counts: Array(repeating: 830, count: 8), overlapping: true,
                                      reportsTotals: true, delay: .milliseconds(1))
         let result = try await fixture.pager().loadAll()
@@ -114,6 +115,25 @@ final class HomeContentPagerTests: XCTestCase {
         let metrics = await fixture.metrics()
         XCTAssertEqual(metrics.maximumConcurrent, 3)
         XCTAssertEqual(metrics.items, 6_640)
+    }
+
+    func testInventoryOverlapsOnlyIndependentLibraryServers() async throws {
+        for distinct in [false, true] {
+            let fixture = ContentFixture(counts: Array(repeating: 8, count: 8), reportsTotals: true, delay: .milliseconds(15))
+            let sources = (0..<8).map { HomeContentSource(feed: .library(.movie), accountID: "\($0)", title: "Movies") }
+            let servers = Dictionary(uniqueKeysWithValues: sources.indices.map {
+                ("\($0)", SourceServerInfo(serverID: distinct ? "\($0)" : "shared"))
+            })
+            let pager = HomeContentPager(sources: sources, serverInfo: servers) { source, start, limit in
+                let index = try XCTUnwrap(sources.firstIndex(of: source))
+                return try await fixture.page(fixture.sources[index], start: start, limit: limit)
+            }
+            let result = try await pager.loadAll()
+            let metrics = await fixture.metrics()
+            XCTAssertEqual(metrics.maximumConcurrent, distinct ? 6 : 3)
+            XCTAssertEqual(result.items.count, 64)
+            XCTAssertEqual(result.items.prefix(8).map(\.id), (0..<8).map { "\($0)-0" })
+        }
     }
 
     func testHomeFeedsKeepSequentialSixtyItemRequestsEvenWithATotalHint() async throws {
@@ -236,6 +256,39 @@ final class HomeContentPagerTests: XCTestCase {
         let restored = try await pager.load(limit: 20, query: .init())
         XCTAssertEqual(Array(restored.items.prefix(20)), original.items)
         XCTAssertLessThanOrEqual(after.maximumConcurrent, 3)
+    }
+
+    func testHomeReusesOneCompleteMergePerOrderedSourceSetAndRefresh() async throws {
+        let fixture = ContentFixture(counts: [201, 20])
+        let accounts = ["0", "1"].map {
+            ResolvedAccount(account: .init(id: $0, from: fixture.session), provider: fixture)
+        }
+        let ascending = CollectionSection(sources: fixture.sources, query: .init(sort: .default))
+        let descending = CollectionSection(
+            sources: fixture.sources, query: .init(sort: .init(field: .name, direction: .descending))
+        )
+        let reversed = CollectionSection(sources: fixture.sources.reversed(), query: .init(media: .movies))
+        let reads = Mutex(0)
+        func load(_ sections: [CollectionSection]) async -> [HomeCollectionRow] {
+            let order = sections.map(\.rowID)
+            let visibility = HomeLibraryVisibility(
+                rowCustomization: .init(defaults: .custom, order: order, shown: Set(order)), collectionSections: sections
+            )
+            return await HomeAggregator().unmergedContent(from: accounts, visibility: visibility, identitySources: { _ in
+                reads.withLock { $0 += 1 }
+                return []
+            }).collectionRows
+        }
+        let baseline = await load([ascending])
+        let oneMerge = reads.withLock { $0 }
+        XCTAssertGreaterThan(oneMerge, 0)
+        let rows = await load([ascending, reversed, descending])
+        XCTAssertEqual(reads.withLock { $0 }, 3 * oneMerge)
+        XCTAssertEqual(rows.first, baseline.first)
+        XCTAssertEqual(rows.map { $0.items.first?.id }, ["0-0", "1-0", "1-19"])
+        XCTAssertTrue(rows.allSatisfy { $0.hasMore && $0.sourceItems[fixture.sources[0]]?.count == 201 })
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.count, 6)
     }
 
     func testSavedFilterFindsLateMatchesAndIncludesEpisodesWithoutReordering() async throws {
@@ -611,7 +664,7 @@ private actor RollingCompletionProbe {
     }
 }
 
-private actor ContentFixture {
+private actor ContentFixture: MediaProvider {
     struct Request { let source: Int; let start: Int; let limit: Int }
     struct Metrics { let requests: Int; let items: Int; let active: Int; let maximumConcurrent: Int }
     nonisolated let sources: [HomeContentSource]
@@ -644,6 +697,27 @@ private actor ContentFixture {
             .init(feed: .collection("collection-\($0)"), accountID: "\($0)", serverUserID: "viewer", title: "Source \($0)")
         }
     }
+
+    nonisolated var kind: ProviderKind { .jellyfin }
+    nonisolated var session: UserSession {
+        .init(server: .init(id: "server", name: "Fixture", baseURL: URL(string: "https://fixture.invalid")!, provider: kind),
+              userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "fixture")
+    }
+    func collectionMembers(of collectionID: String, page request: PageRequest) async throws -> MediaPage {
+        let index = try XCTUnwrap(sources.firstIndex { $0.feed == .collection(collectionID) })
+        let result = try await page(sources[index], start: request.startIndex, limit: request.limit)
+        return .init(items: result.items, startIndex: request.startIndex, totalCount: counts[index])
+    }
+    func libraries() async throws -> [MediaLibrary] { [] }
+    func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
+    func latest(limit: Int) async throws -> [MediaItem] { [] }
+    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
+    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage { throw AppError.notFound }
+    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
+    func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
+    nonisolated func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 
     nonisolated func pager() -> HomeContentPager {
         HomeContentPager(sources: sources) { try await self.page($0, start: $1, limit: $2) }

@@ -1,5 +1,11 @@
 import CoreModels
 
+package extension CollectionSection {
+    var scansLibrary: Bool {
+        !query.isDefault && sources.contains { if case .library = $0.feed { true } else { false } }
+    }
+}
+
 public struct HomeCollectionRow: Equatable, Sendable {
     package static func plannedDefinitions(
         accounts: [ResolvedAccount], visibility: HomeLibraryVisibility

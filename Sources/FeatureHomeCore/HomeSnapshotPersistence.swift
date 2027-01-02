@@ -2,6 +2,70 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
+extension HomeContent {
+    var populatedPreviewRows: Set<HomeRowID> {
+        var rows = Set<HomeRowID>()
+        if !latest.isEmpty || recentlyAddedCandidates?.isEmpty == false { rows.insert(.global(.recentlyAdded)) }
+        for group in librarySections where group.sections.contains(where: {
+            $0.id == LibraryHomeRowKind.recentlyAdded.rawValue && !$0.items.isEmpty
+        }) {
+            rows.insert(.library(group.id, kind: .recentlyAdded))
+        }
+        for row in serverRows where !row.items.isEmpty { rows.insert(row.definition.id) }
+        for row in collectionRows where !row.items.isEmpty { rows.insert(row.definition.rowID) }
+        return rows
+    }
+
+    @MainActor
+    mutating func restorePreviewArtwork(using handler: any MediaItemActionHandling) {
+        // One batch shares provider lookups and URL signing across overlapping rows.
+        var items: [MediaItem] = []
+        var positions: [Int] = []
+        var firstIndex: [String: Int] = [:]
+        visitPreviewRows { row in
+            for item in row {
+                let id = item.stablePresentationID
+                if let index = firstIndex[id], items[index] == item {
+                    positions.append(index)
+                } else {
+                    firstIndex[id] = items.count
+                    positions.append(items.count)
+                    items.append(item)
+                }
+            }
+        }
+        guard !items.isEmpty else { return }
+        let restored = handler.rehydratePersistedArtwork(items)
+        guard restored.count == items.count else {
+            // Offline resolution can remove unavailable items. Keep each row's boundaries.
+            visitPreviewRows { $0 = handler.rehydratePersistedArtwork($0) }
+            return
+        }
+        var remaining = positions[...]
+        visitPreviewRows { row in
+            let count = row.count
+            row = remaining.prefix(count).map { restored[$0] }
+            remaining = remaining.dropFirst(count)
+        }
+    }
+
+    private mutating func visitPreviewRows(_ visit: (inout [MediaItem]) -> Void) {
+        visit(&continueWatching)
+        visit(&latest)
+        if var candidates = recentlyAddedCandidates {
+            visit(&candidates)
+            recentlyAddedCandidates = candidates
+        }
+        for group in librarySections.indices {
+            for section in librarySections[group].sections.indices {
+                visit(&librarySections[group].sections[section].items)
+            }
+        }
+        for index in serverRows.indices { visit(&serverRows[index].items) }
+        for index in collectionRows.indices { visit(&collectionRows[index].items) }
+    }
+}
+
 actor HomeSnapshotPersistence {
     static let shared = HomeSnapshotPersistence()
 
@@ -9,10 +73,21 @@ actor HomeSnapshotPersistence {
     private var newestHeroGenerationByScope: [String: UInt64] = [:]
     private var newestHeroExposureGenerationByScope: [String: UInt64] = [:]
 
+    func retirePreviews(
+        _ rows: Set<HomeRowID>, libraries: Set<String>, generation: UInt64,
+        in store: HomeContentStore, scope: HomeSectionPreviews.Scope
+    ) {
+        guard generation > newestGenerationByScope[store.persistenceScope, default: 0] else { return }
+        newestGenerationByScope[store.persistenceScope] = generation
+        store.retirePreviews(rows, libraries: libraries, scope: scope)
+    }
+
     func save(
         _ content: HomeViewModel.Content,
         generation: UInt64,
         to store: any HomeContentStoring,
+        previewScope: HomeSectionPreviews.Scope? = nil,
+        preserveRecentAge: Bool = false,
         preservePreviousWatchlist: Bool,
         preservePreviousContinueWatching: Bool = false,
         excludingUnconfirmedContinueWatchingIDs unconfirmedIDs: Set<String>
@@ -39,7 +114,12 @@ actor HomeSnapshotPersistence {
                 unconfirmedIDs.contains($0.id)
             }
         }
-        store.save(durable)
+        if let store = store as? HomeContentStore {
+            store.save(durable, previewScope: previewScope, preserveRecentAge: preserveRecentAge,
+                       preserveDiscovery: previewScope == nil)
+        } else {
+            store.save(durable)
+        }
     }
 
     func clear(
