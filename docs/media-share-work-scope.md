@@ -95,7 +95,8 @@ invalid file versions are skipped while in the bounded rejection cache.
 
 The app's catalog coordinator admits at most two directory scans at once across
 all registered shares. Each starts with four readers. For 256 or more folders
-at one level, one scan can try an extra reader. After it succeeds, the scan
+at one level, one scan can try an extra reader once all four have each
+listed a folder at that level. After the extra reader succeeds, the scan
 can add one reader per completed listing, up to one extra per 32 folders
 (28 extra at most). Browsing or a listing error stops expansion and retires
 extra readers. A regular reader retries any folder an extra reader couldn't

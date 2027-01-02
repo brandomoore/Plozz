@@ -4,8 +4,7 @@ import CoreModels
 import CoreNetworking
 import MediaTransportCore
 
-/// The SMB client serializes requests per connection. Parallel listings need independent
-/// connections separate from interactive browsing.
+/// SMB serializes requests per connection, so each scan reader needs its own.
 actor ShareScanner {
     typealias Lister = @Sendable (_ relPath: String) async throws -> [RemoteFileEntry]
 
@@ -242,8 +241,7 @@ actor ShareScanner {
            Date().timeIntervalSince1970 - ts < minInterval {
             return .freshNoOp
         }
-        // Editing a file in place need not change its directory's mtime, and some servers
-        // miss child changes too.
+        // In-place edits and some servers' child changes don't update directory mtimes.
         let lastDeep = await store.meta("last_deep_scan_at").flatMap(TimeInterval.init)
         let dueForDeep = lastDeep.map {
             Date().timeIntervalSince1970 - $0 >= Self.deepScanInterval
@@ -321,8 +319,7 @@ actor ShareScanner {
         reporter.scanStarted(shareID, name)
 
         if libraryConfiguration?.contentType == .personalVideos {
-            // Personal Videos still needs the old path aliases to recover movie
-            // progress under raw file IDs.
+            // Personal Videos needs old path aliases to recover progress under raw file IDs.
             await Self.clearResumeState(store: store, scanGeneration: scanGeneration)
             let now = String(Date().timeIntervalSince1970)
             await store.setMeta("last_full_scan_at", now, scanGeneration: scanGeneration)
@@ -470,6 +467,7 @@ actor ShareScanner {
             var extras: [ScanLister] = []
             let allowance = canExpand && frontier.count >= 256 && !anyListingFailed
                 ? await pacer.claimBurst(for: scanGeneration, directories: frontier.count) : 0
+            var startingReaders = concurrency
             var probeSucceeded = false
             await withTaskGroup(of: (Int, Bool, DirResult).self) { group in
                 func spawnNext(extra: ScanLister? = nil) {
@@ -508,6 +506,8 @@ actor ShareScanner {
                     }
                     let denied = result.failureCategory == .permissionDenied && !result.dir.isEmpty
                     if !result.ok { canExpand = false }
+                    // Each initial position must secure its lazy session before extras compete for slots.
+                    if position < concurrency && result.ok { startingReaders -= 1 }
                     if extra && !result.ok {
                         // Retry on a regular reader before treating a session limit as a denied folder.
                         pending.append(position)
@@ -526,9 +526,7 @@ actor ShareScanner {
                             result.dir, scanID: scanID, scanGeneration: scanGeneration
                         ) { anyListingFailed = true }
                     } else if !result.ok {
-                        // A timed-out SMB read can retain the connection
-                        // lock despite cancellation. Replace the connection
-                        // without waiting for close.
+                        // A timed-out SMB read can hold the connection lock after cancellation.
                         anyListingFailed = true
                         listFailureCounts[result.failureCategory ?? .other, default: 0] += 1
                         let dead = result.lister
@@ -548,7 +546,7 @@ actor ShareScanner {
                         if !extra || canExpand {
                             spawnNext(extra: extra ? result.lister : nil)
                         }
-                        if canExpand, activeListerGeneration == scanGeneration,
+                        if canExpand, startingReaders == 0, activeListerGeneration == scanGeneration,
                            extras.count < allowance, probeSucceeded || extras.isEmpty,
                            !pending.isEmpty {
                             let reader = makeLister()

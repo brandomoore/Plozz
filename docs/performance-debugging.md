@@ -153,7 +153,9 @@ Check motion separately at the display's refresh rate.
 
 `tools/with-sim.py tvos -- python3 tools/scan-navigation.py` compares five
 Showcase Hero round trips per launch, idle/scan/scan/idle. It uses the real
-scanner and SQLite with synthetic 60 ms listings. The default `--work-ms 4`
+scanner and SQLite with synthetic 60 ms listings. Both listings and committed
+assets must advance throughout navigation and stay at zero when idle.
+Older listing-only traces cannot verify writes. The default `--work-ms 4`
 adds serial parser work per directory on the simulator only. On an M1 Max
 this approximated the first-gen 4K's scan rate during remote navigation,
 not its GPU, memory limits or remote latency. Use `--work-ms 0` for the

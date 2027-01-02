@@ -5,6 +5,24 @@ import UIKit
 
 private actor ScanListings {
     private(set) var completed = 0
+    private var catalog: ShareCatalogStore?
+
+    func startCatalog() -> ShareCatalogStore {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("navigation-catalog")
+        if FileManager.default.fileExists(atPath: directory.path) {
+            do { try FileManager.default.removeItem(at: directory) }
+            catch { fatalError("Cannot reset scan fixture: \(error)") }
+        }
+        let store = ShareCatalogStore(accountKey: "scan", directory: directory)
+        catalog = store
+        return store
+    }
+
+    func progress() async -> (Int, Int) {
+        let assets = await catalog?.assetDiscoveryStats(newerThan: 0).total ?? 0
+        return (completed, assets)
+    }
+
     #if targetEnvironment(simulator)
     private let budget: Double = {
         guard let ms = Double(ProcessInfo.processInfo.environment["PLOZZ_SCAN_WORK_MS"] ?? "0"),
@@ -65,12 +83,7 @@ final class ScanNavigationProbe: NSObject, UIGestureRecognizerDelegate {
         let listings = ScanListings()
         let scan = Task.detached(priority: .utility) {
             guard arm == "scan" else { return }
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("navigation-catalog")
-            if FileManager.default.fileExists(atPath: directory.path) {
-                do { try FileManager.default.removeItem(at: directory) }
-                catch { fatalError("Cannot reset scan fixture: \(error)") }
-            }
-            let store = ShareCatalogStore(accountKey: arm, directory: directory)
+            let store = await listings.startCatalog()
             let scanner = ShareScanner(store: store, libraryConfiguration: .init(name: "Movies", contentType: .movies)) {
                 .init(list: { try await listings.list($0) }, close: {})
             }
@@ -83,8 +96,8 @@ final class ScanNavigationProbe: NSObject, UIGestureRecognizerDelegate {
                 .first(where: { $0.activationState == .foregroundActive })?.keyWindow, observer.view !== window {
                 window.addGestureRecognizer(observer)
             }
-            let completed = await listings.completed
-            record("load \(CACurrentMediaTime()) \(completed)")
+            let (completed, assets) = await listings.progress()
+            record("load \(CACurrentMediaTime()) \(completed) \(assets)")
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
         }
     }

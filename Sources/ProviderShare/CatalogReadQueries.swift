@@ -1318,28 +1318,31 @@ struct CatalogReadQueries {
 
         let resolved = canonicalItemIDs(itemIDs)
         var aliases: [String: String] = [:]
-        var canonicalByGroup: [String: String] = [:]
+        var groups = Set<String>()
         for id in itemIDs {
             let canonical = resolved[id] ?? id
             aliases[id] = canonical
             aliases[canonical] = canonical
             if let group = ShareCatalogID.movieKey(forMovieID: canonical) {
-                canonicalByGroup[group] = canonical
+                groups.insert(group)
             }
         }
 
-        forEachQueryBatch(Array(canonicalByGroup.keys)) { groups in
-            let placeholders = Array(repeating: "?", count: groups.count).joined(separator: ",")
-            query("SELECT alias_id, group_key FROM movie_alias WHERE group_key IN (\(placeholders));",
+        var candidates: [String] = []
+        forEachQueryBatch(Array(groups)) { batch in
+            let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+            query("SELECT alias_id FROM movie_alias WHERE group_key IN (\(placeholders));",
                   bind: { stmt in
-                      for (offset, group) in groups.enumerated() { self.bindText(stmt, Int32(offset + 1), group) }
+                      for (offset, group) in batch.enumerated() { self.bindText(stmt, Int32(offset + 1), group) }
                   }) { stmt in
-                guard let alias = self.columnText(stmt, 0),
-                      let group = self.columnText(stmt, 1),
-                      let canonical = canonicalByGroup[group] else { return }
+                guard let alias = self.columnText(stmt, 0) else { return }
                 let storedID = alias.hasPrefix("f:") ? alias : ShareCatalogID.movie(alias)
-                aliases[storedID] = canonical
+                if aliases[storedID] == nil { candidates.append(storedID) }
             }
+        }
+        // A historical key or path may now belong to a different movie, even off this page.
+        for (id, canonical) in canonicalItemIDs(candidates) where aliases[canonical] == canonical {
+            aliases[id] = canonical
         }
         return aliases
     }

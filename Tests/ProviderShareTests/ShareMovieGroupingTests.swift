@@ -259,6 +259,33 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(canonical, other)
     }
 
+    func testReintroducedMovieTakesPrecedenceOverItsHistoricalWatchAlias() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        await scan(["": [dir("Movies")], "Movies": [file("Heat (1995).mkv"), file("Heat (1986).mkv")]], into: store)
+        let movies = await store.movies(offset: 0, limit: 10)
+        let newer = try XCTUnwrap(movies.first { $0.productionYear == 1995 })
+        let older = try XCTUnwrap(movies.first { $0.productionYear == 1986 })
+        try fixture.execute("""
+            INSERT OR REPLACE INTO movie_alias(alias_id, group_key)
+            SELECT old.movie_key, COALESCE(new.movie_group_key, new.movie_key)
+            FROM assets old, assets new WHERE old.year=1986 AND new.year=1995;
+            INSERT OR REPLACE INTO movie_alias(alias_id, group_key)
+            SELECT 'f:' || old.rel_path, COALESCE(new.movie_group_key, new.movie_key)
+            FROM assets old, assets new WHERE old.year=1986 AND new.year=1995;
+            INSERT INTO movie_alias(alias_id, group_key)
+            SELECT 'f:removed.mkv', COALESCE(movie_group_key, movie_key) FROM assets WHERE year=1995;
+            """)
+        let aliases = await store.watchStateAliases(for: [older.id, newer.id])
+        XCTAssertEqual(aliases[older.id], older.id)
+        XCTAssertEqual(aliases[newer.id], newer.id)
+        let single = await store.watchStateAliases(for: [newer.id])
+        XCTAssertNil(single[older.id])
+        XCTAssertNil(single[ShareCatalogID.file("Movies/Heat (1986).mkv")])
+        XCTAssertEqual(single[ShareCatalogID.file("removed.mkv")], newer.id)
+    }
+
     func testWatchAliasLookupIsBoundedToRequestedMovie() async {
         let store = ShareCatalogStore(accountKey: "watch-alias-page", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [

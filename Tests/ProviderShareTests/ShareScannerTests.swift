@@ -1028,6 +1028,37 @@ final class ShareScannerTests: XCTestCase {
         return tree
     }
 
+    func testWideScanLetsSlowRegularReaderConnectBeforeBorrowingSessions() async {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        let folders = (0..<256).map { dir("Film \($0)") }
+        let opened = CountingBox()
+        let ready = BlockingListGate()
+        let listed = CountingBox()
+        let scanner = ShareScanner(store: store) {
+            opened.increment()
+            let reader = opened.count
+            return .init(list: { path in
+                if path.isEmpty { return folders }
+                if reader == 1 && listed.count < 8 {
+                    await ready.wait()
+                    if opened.count > 4 { throw MediaTransportError.permissionDenied }
+                } else if reader <= 4 {
+                    await ready.waitUntilStarted()
+                    listed.increment()
+                    if listed.count >= 8 { ready.open() }
+                }
+                return [try RemoteFileEntry(relativePath: "\(path)/\(path) (2000).mkv", kind: .file, size: 1_000)]
+            }, close: {})
+        }
+        let outcome = await scanner.scan()
+        let count = await store.movieCount()
+        XCTAssertEqual(outcome, .completedClean)
+        XCTAssertEqual(count, folders.count)
+        XCTAssertGreaterThan(opened.count, 4)
+    }
+
     func testWideScanRetriesRefusedReaderWithoutLosingFolders() async {
         let fixture = ShareCatalogSQLiteFixture()
         defer { fixture.cleanup() }

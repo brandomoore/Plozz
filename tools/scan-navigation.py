@@ -40,7 +40,12 @@ def summarize(path, scanning):
         kind, stamp, fields = line.split(maxsplit=2)
         if kind == "boundary":
             boundaries.append((float(stamp), fields))
-        elif kind in ("input", "focus", "callback", "load"):
+        elif kind == "load":
+            listings, assets = map(int, fields.split())
+            if min(listings, assets) < 0 or not math.isfinite(float(stamp)):
+                raise ValueError("Invalid scan sample")
+            events[kind].append((float(stamp), listings, assets))
+        elif kind in ("input", "focus", "callback"):
             events[kind].append((float(stamp), *map(float, fields.split())))
         else:
             raise ValueError(f"Unexpected event: {line}")
@@ -52,24 +57,27 @@ def summarize(path, scanning):
         samples = {key: [r[key] for r in rows] for key in ("firstFrameMS", "focusedMS", "layoutMS", "focusMS")}
     else:
         start, end, samples = remote(events)
-    loads = [(t, n) for t, n in events["load"] if start <= t <= end]
+    loads = [row for row in events["load"] if start <= row[0] <= end]
     if len(loads) < 2 or loads[0][0] - start > 1 or end - loads[-1][0] > 1:
         raise ValueError("Missing scan samples")
-    if any(not 0 < b - a <= 1 or y < x for (a, x), (b, y) in zip(loads, loads[1:])):
+    if any(not 0 < b[0] - a[0] <= 1 for a, b in zip(loads, loads[1:])):
         raise ValueError("Invalid scan progress")
-    if scanning:
-        last = start
-        for (_, count), (b, n) in zip(loads, loads[1:]):
-            if b - last > 2:
-                raise ValueError("Scan stalled during navigation")
-            if n > count:
-                last = b
-        if last == start or end - last > 2:
-            raise ValueError("Scan did not advance during navigation")
-    elif loads[-1][1] != 0:
+    if not scanning and any(n or assets for _, n, assets in events["load"]):
         raise ValueError("Unexpected scan during idle measurement")
-    rate = (loads[-1][1] - loads[0][1]) / (loads[-1][0] - loads[0][0])
-    result = {"trace": str(path), "listingsPerSecond": round(rate, 2), "samples": len(next(iter(samples.values())))}
+    result = {"trace": str(path), "samples": len(next(iter(samples.values())))}
+    for column, name in enumerate(("listings", "catalogAssets"), 1):
+        last = start
+        for a, b in zip(loads, loads[1:]):
+            if b[column] < a[column]:
+                raise ValueError(f"{name} moved backwards")
+            if scanning and b[0] - last > 2:
+                raise ValueError(f"{name} stalled during navigation")
+            if b[column] > a[column]:
+                last = b[0]
+        if scanning and (last == start or end - last > 2):
+            raise ValueError(f"{name} did not advance during navigation")
+        rate = (loads[-1][column] - loads[0][column]) / (loads[-1][0] - loads[0][0])
+        result[name + "PerSecond"] = round(rate, 2)
     for key, values in samples.items():
         if not all(math.isfinite(v) and v >= 0 for v in values):
             raise ValueError(f"Invalid timing for {key}")

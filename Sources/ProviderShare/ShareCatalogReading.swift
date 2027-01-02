@@ -54,7 +54,6 @@ public protocol ShareCatalogReading: Sendable {
     func defaultMovieRelPath(forKey key: String) async -> String?
 
     func canonicalItemID(_ id: String) async -> String
-    /// Missing keys keep their original item ID.
     func canonicalItemIDs(_ ids: [String]) async -> [String: String]
 
     func watchStateAliases(for itemIDs: [String]) async -> [String: String]

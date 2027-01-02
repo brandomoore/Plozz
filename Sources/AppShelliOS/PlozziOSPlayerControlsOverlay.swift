@@ -42,6 +42,7 @@ struct PlozziOSPlayerControlsOverlay: View {
     @State private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
     @State private var presentedSheet: PlozziOSPlayerSheet?
     @State private var menuPresentation = PlayerMenuPresentation()
+    @State private var routePickerPresented = false
     @State private var isCardOpen = false
     @State private var backwardSpins = 0
     @State private var forwardSpins = 0
@@ -84,7 +85,8 @@ struct PlozziOSPlayerControlsOverlay: View {
 
     private var isScrubbing: Bool { viewModel.controls.isScrubbing }
     private var nativeMenuPresented: Bool {
-        menuPresentation.isBusy || viewModel.showsDiscVideos || viewModel.cinemaSession?.isInteracting == true
+        routePickerPresented || menuPresentation.isBusy || viewModel.showsDiscVideos
+            || viewModel.cinemaSession?.isInteracting == true
     }
     private var menuSourceID: [String?] {
         let item = viewModel.currentPlaybackItem
@@ -130,6 +132,7 @@ struct PlozziOSPlayerControlsOverlay: View {
         .ignoresSafeArea()
         .coordinateSpace(name: playerTouchSurfaceSpace)
         .onPreferenceChange(SkipButtonFramePreference.self) { skipButtonFrame = $0 }
+        .onPreferenceChange(PlayerRoutePickerPresented.self) { routePickerPresented = $0 }
     }
 
     private var controlsContent: some View {
@@ -757,13 +760,14 @@ private struct PlozziOSExternalPlaybackPlaceholder: View {
 
 struct PlozziOSAirPlayRouteButton: View {
     @Environment(\.playerTabletopControls) private var tabletop
+    @State private var isPresented = false
 
     var body: some View {
-        PlayerRoutePicker()
+        PlayerRoutePicker(isPresented: $isPresented)
+            .preference(key: PlayerRoutePickerPresented.self, value: isPresented)
             .overlay {
                 if tabletop {
                     Image(systemName: "airplayvideo")
-                        .font(.title3)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -774,8 +778,27 @@ struct PlozziOSAirPlayRouteButton: View {
 }
 
 private struct PlayerRoutePicker: UIViewRepresentable {
+    @Binding var isPresented: Bool
+
+    final class Coordinator: NSObject, AVRoutePickerViewDelegate {
+        let isPresented: Binding<Bool>
+
+        init(isPresented: Binding<Bool>) { self.isPresented = isPresented }
+
+        func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            isPresented.wrappedValue = true
+        }
+
+        func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            isPresented.wrappedValue = false
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(isPresented: $isPresented) }
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
+        view.delegate = context.coordinator
         view.prioritizesVideoDevices = true
         updateUIView(view, context: context)
         return view
@@ -793,9 +816,8 @@ struct PlozziOSPlayerCloseButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
-                .font(.headline)
         }
-        .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
+        .playerUtilityButton()
         .accessibilityLabel("Close player")
     }
 }
@@ -828,9 +850,7 @@ private struct PlozziOSPlayerTopBar: View {
                 if pictureInPictureAvailable {
                     Button(action: onTogglePictureInPicture) {
                         Image(systemName: "pip.enter")
-                            .font(.headline)
                     }
-                    .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
                     .accessibilityLabel("Picture in Picture")
                 }
 
@@ -841,9 +861,7 @@ private struct PlozziOSPlayerTopBar: View {
                         orientation.rotateOrUnlock()
                     } label: {
                         Image(systemName: locked ? "lock.rotation" : "rectangle.landscape.rotate")
-                            .font(.headline)
                     }
-                    .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
                     .highPriorityGesture(LongPressGesture().onEnded { _ in
                         onInteraction()
                         orientation.toggleOrientationLock()
@@ -860,6 +878,7 @@ private struct PlozziOSPlayerTopBar: View {
                     .accessibilityIdentifier("player-rotate")
                 }
             }
+            .playerUtilityButton()
             .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
 
             if externalDisplayActive {
@@ -929,8 +948,8 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                     onPlay: { viewModel.selectUpNextCard() },
                     onDismiss: { viewModel.dismissUpNextCard() }
                 )
-                .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .card)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .card)
                 .playerUpNextCorner(resting: !showsTransport)
             }
 

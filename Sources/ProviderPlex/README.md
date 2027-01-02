@@ -91,3 +91,11 @@ Tune by native channel `id`, not display number `vcn`. A lost response
 can leave a tuner allocated, so do not retry on another address.
 `MediaSubscription` can wrap `MediaGrabOperation`. Ignore `Timeline` and
 `AlsoAiring` guide entries when selecting the stream and cleanup session.
+
+## Remote control
+
+PMS holds `/player/proxy/poll` for about 37 seconds and answers 204 when
+nothing happened, so it needs the playback timeout. While it waits, Plozz
+appears in `/clients`. Don't register with plex.tv as a player: cast menus
+would then offer Plozz for titles it can't start. A dashboard's Stop arrives
+in the next `/:/timeline` response instead, with termination code 2006.

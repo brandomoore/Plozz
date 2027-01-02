@@ -31,7 +31,7 @@ struct PlayerOptionsRow: View {
     let row: PlayerOptionsRowSpec
     let palette: ThemePalette
     @FocusState.Binding var focus: PlayerControls.FocusSlot?
-    var titleLineLimit = 1
+    var titleLineLimit: Int? = 1
 
     private var isFocused: Bool { focus == .row(row.slot) }
 

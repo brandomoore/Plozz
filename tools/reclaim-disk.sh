@@ -28,9 +28,9 @@
 # WHAT IT DOES (in order)
 #   1. DerivedData: orphaned + idle folders (via prune-deriveddata.sh --stale-days)
 #      and ModuleCache.noindex when it exceeds its size limit.
-#   2. Worktree-local .build dirs whose worktree is idle/gone.
+#   2. Worktree-local .build dirs whose worktree is idle/gone (Copilot & T3).
 #   3. XcodeBuildMCP/workspaces older than --days.
-#   4. git worktree prune in each app's main checkout (stale registrations only).
+#   4. Clean, merged, idle T3 worktrees + git worktree prune in each main repo.
 #   5. EXTRAS (skip with --no-extras): brew cleanup, trim old DeviceSupport
 #      (keep newest 2 per platform), delete unavailable simulators.
 #
@@ -63,9 +63,18 @@ BUILD_ROOTS=(
   "$HOME/Development/copilot-worktrees/Plozz"
   "$HOME/Development/copilot-worktrees/Mozz"
   "$HOME/Development/copilot-worktrees/Twizz"
+  "$HOME/.t3/worktrees/Plozz"
+  "$HOME/.t3/worktrees/Mozz"
+  "$HOME/.t3/worktrees/Twizz"
   "$HOME/Development/Plozz"
   "$HOME/Development/Mozz"
   "$HOME/Development/Twizz"
+)
+# T3 Code worktree roots eligible for safe removal once clean, merged and idle.
+MERGED_WORKTREE_ROOTS=(
+  "$HOME/.t3/worktrees/Plozz"
+  "$HOME/.t3/worktrees/Mozz"
+  "$HOME/.t3/worktrees/Twizz"
 )
 # Main checkouts for `git worktree prune`.
 MAIN_REPOS=(
@@ -76,6 +85,9 @@ MAIN_REPOS=(
 
 if [ -n "${RECLAIM_BUILD_ROOTS:-}" ]; then
   IFS=: read -r -a BUILD_ROOTS <<< "$RECLAIM_BUILD_ROOTS"
+fi
+if [ -n "${RECLAIM_MERGED_WORKTREE_ROOTS:-}" ]; then
+  IFS=: read -r -a MERGED_WORKTREE_ROOTS <<< "$RECLAIM_MERGED_WORKTREE_ROOTS"
 fi
 if [ -n "${RECLAIM_MAIN_REPOS:-}" ]; then
   IFS=: read -r -a MAIN_REPOS <<< "$RECLAIM_MAIN_REPOS"
@@ -236,10 +248,64 @@ else
   say "  (no XcodeBuildMCP/workspaces dir)"
 fi
 
-# --- 4. git worktree prune -----------------------------------------------------
-say "[4/5] git worktree prune (stale registrations)"
-if [ "$DRY" -eq 1 ] || { [ "$destructive_aborted" -eq 0 ] && guard_no_apple_build_activity "before git worktree prune phase"; }; then
+# --- 4. Merged T3 worktrees + git worktree prune -------------------------------
+say "[4/5] Merged T3 worktrees (clean, merged, idle >=${DAYS}d) + git worktree prune"
+if [ "$DRY" -eq 1 ] || { [ "$destructive_aborted" -eq 0 ] && guard_no_apple_build_activity "before worktree cleanup phase"; }; then
+for root in "${MERGED_WORKTREE_ROOTS[@]}"; do
+  [ -d "$root" ] || continue
+  if [ "$DRY" -ne 1 ] && ! validate_cache_container "$root"; then
+    destructive_aborted=1
+    break
+  fi
+  while IFS= read -r wt; do
+    [ "$destructive_aborted" -eq 0 ] || break
+    [ -n "$wt" ] || continue
+    [ -f "$wt/.git" ] || continue
+    if worktree_active "$wt" || recently_active "$wt"; then continue; fi
+    if ! status_out="$(git -C "$wt" status --porcelain --untracked-files=normal 2>/dev/null)"; then continue; fi
+    [ -z "$status_out" ] || continue
+    base_commit=""
+    if git -C "$wt" remote get-url origin >/dev/null 2>&1; then
+      base_commit="$(git -C "$wt" rev-parse --verify --quiet 'origin/main^{commit}' 2>/dev/null || true)"
+    else
+      base_commit="$(git -C "$wt" rev-parse --verify --quiet 'main^{commit}' 2>/dev/null || true)"
+    fi
+    [ -n "$base_commit" ] || continue
+    if ! git -C "$wt" merge-base --is-ancestor HEAD "$base_commit" 2>/dev/null; then continue; fi
+    sz="$(du_gb "$wt")"
+    if [ "$DRY" -eq 1 ]; then
+      say "  would remove  ${sz}G  $wt   [clean, merged, idle >=${DAYS}d]"
+      continue
+    fi
+    if ! git_common_dir="$(git -C "$wt" rev-parse --git-common-dir 2>/dev/null)"; then
+      say "  $(basename "$wt"): cannot resolve Git common directory; stopping destructive maintenance"
+      destructive_aborted=1
+      break
+    fi
+    case "$git_common_dir" in
+      /*) ;;
+      *) git_common_dir="$wt/$git_common_dir" ;;
+    esac
+    if ! validate_cache_container "$git_common_dir"; then
+      say "  $(basename "$wt"): unsafe Git common directory; stopping destructive maintenance"
+      destructive_aborted=1
+      break
+    fi
+    if ! guard_cache_path_for_delete "$wt"; then
+      destructive_aborted=1
+      break
+    fi
+    if git --git-dir="$git_common_dir" worktree remove --force "$wt" >/dev/null 2>&1; then
+      say "  removed  ${sz}G  $wt   [clean, merged, idle >=${DAYS}d]"
+    else
+      say "  failed to remove worktree $wt; stopping destructive maintenance"
+      destructive_aborted=1
+      break
+    fi
+  done < <(find "$root" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)
+done
 for repo in "${MAIN_REPOS[@]}"; do
+  [ "$destructive_aborted" -eq 0 ] || break
   [ -e "$repo/.git" ] || continue
   if [ "$DRY" -eq 1 ]; then
     if ! out="$(git -C "$repo" worktree prune --dry-run -v 2>/dev/null)"; then
