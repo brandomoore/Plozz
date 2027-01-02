@@ -25,8 +25,9 @@ without typing the search again.
 
 ### Sonos
 
-On an adult profile, open **Experimental → Sonos**, enter the soundbar’s
-local IPv4 address and choose **Connect**. **Show volume and mute** and
+On an adult profile, open **Experimental → Sonos → Speaker** and choose
+the soundbar by room. If it isn’t listed, enter its local IPv4 address
+under **Connect manually** and choose **Connect**. **Show volume and mute** and
 **Show audio format** are independent and off by default. They apply to
 adult profiles on this Apple TV only. **Remove speaker** resets both.
 
@@ -53,9 +54,14 @@ For **Language**, change the app language. Reopen Settings and check
 the translated controls. Audio and subtitle choices should be unchanged.
 Restore the previous language.
 
-With a Sonos soundbar connected, play a movie with both switches off.
+Open **Speaker** on the same network as a Sonos soundbar. Choose its room
+without entering an address. Check that the room appears beside **Speaker**
+and both switches are still off. Play a movie.
 Changing the volume should show no Plozz indicator. Enable just one
 switch and repeat, then try the other. Check [what appears](video-player.md#sonos).
+For the [TV settings checks](../../.github/skills/plozz-verification/tv.md#settings),
+run `testChoosingNearbySonosRoomDoesNotEnableIndicators` on a fresh simulator
+with `TEST_RUNNER_PLOZZ_SONOS_TEST_ROOM` set to the advertised room name.
 
 ## Gotchas
 

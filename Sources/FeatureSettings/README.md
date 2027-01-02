@@ -12,7 +12,9 @@ See the [Settings journey](../../docs/features/settings.md),
 and [TV workspace checks](../../.github/skills/plozz-verification/tv.md#settings).
 
 Experimental [Sonos indicators](../../docs/features/settings.md#sonos) are
-local to the Apple TV. Connecting a speaker does not enable either indicator.
+local to the Apple TV. Opening **Speaker** browses `_sonos._tcp` for
+verified TV inputs. Manual entry works without Bonjour. Connecting a
+speaker does not enable either indicator.
 
 ### Libraries
 

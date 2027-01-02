@@ -13,7 +13,7 @@ struct JellyfinCompatibleDiscovery: ServerDiscovering {
     static func jellyfin() -> Self {
         Self(
             sources: [UDPServerDiscovery(), standardPorts(for: .jellyfin)],
-            browse: { LocalServerBrowser.browse(type: "_jellyfin._tcp.", timeout: $0) },
+            browse: { browse(type: "_jellyfin._tcp.", timeout: $0) },
             validator: ServerValidator(provider: .jellyfin)
         )
     }
@@ -52,7 +52,7 @@ struct JellyfinCompatibleDiscovery: ServerDiscovering {
     static func emby() -> Self {
         Self(
             sources: [UDPServerDiscovery(provider: .emby), standardPorts(for: .emby)],
-            browse: { LocalServerBrowser.browse(type: "_emby._tcp.", timeout: $0) },
+            browse: { browse(type: "_emby._tcp.", timeout: $0) },
             validator: ServerValidator(provider: .emby)
         )
     }
@@ -62,112 +62,36 @@ struct JellyfinCompatibleDiscovery: ServerDiscovering {
             return AsyncStream { $0.finish() }
         }
         let duration = min(timeout, 30)
-        return AsyncStream { output in
+        return localDiscoveryStream(timeout: duration) { output in
             let seen = Mutex(Set<String>())
             @Sendable func emit(_ server: MediaServer) {
                 if !Task.isCancelled, seen.withLock({ $0.insert(ServerIdentity.key(for: server)).inserted }) {
                     output.yield(server)
                 }
             }
-            let task = Task {
-                await withTaskGroup(of: Bool.self) { group in
-                    for source in sources {
-                        group.addTask {
-                            for await server in source.discover(timeout: duration) { emit(server) }
-                            return false
-                        }
-                    }
+            await withTaskGroup(of: Void.self) { group in
+                for source in sources {
                     group.addTask {
-                        await withTaskGroup(of: Void.self) { probes in
-                            var urls = Set<URL>()
-                            var pending = 0
-                            for await url in await browse(duration) {
-                                guard !Task.isCancelled else { break }
-                                guard urls.insert(url).inserted else { continue }
-                                if pending == 4 { await probes.next() } else { pending += 1 }
-                                _ = probes.addTaskUnlessCancelled {
-                                    do { emit(try await validator.validateDiscoveredServer(url)) }
-                                    catch {
-                                        if !Task.isCancelled {
-                                            PlozzLog.discovery.debug("Bonjour advertisement did not validate")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        return false
+                        for await server in source.discover(timeout: duration) { emit(server) }
                     }
-                    group.addTask {
-                        try? await Task.sleep(for: .seconds(duration))
-                        return true
-                    }
-                    var completed = 0
-                    while let deadline = await group.next() {
-                        completed += 1
-                        if deadline || completed == sources.count + 1 { break }
-                    }
-                    group.cancelAll()
                 }
-                output.finish()
+                await probeBonjourCandidates(await browse(duration), limit: 64) { url in
+                    emit(try await validator.validateDiscoveredServer(url))
+                }
             }
-            output.onTermination = { _ in task.cancel() }
         }
-    }
-}
-
-/// Foundation delivers NetService delegates on the run loop that starts browsing.
-@MainActor
-private final class LocalServerBrowser: NSObject, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
-    private let browser = NetServiceBrowser()
-    private var services = Set<NetService>()
-    private let output: AsyncStream<URL>.Continuation
-    private let timeout: TimeInterval
-
-    private init(_ output: AsyncStream<URL>.Continuation, timeout: TimeInterval) {
-        self.output = output
-        self.timeout = timeout
-    }
-
-    static func browse(type: String, timeout: TimeInterval) -> AsyncStream<URL> {
-        let (stream, output) = AsyncStream<URL>.makeStream()
-        let scan = LocalServerBrowser(output, timeout: timeout)
-        output.onTermination = { _ in Task { @MainActor in scan.stop() } }
-        scan.browser.delegate = scan
-        scan.browser.searchForServices(ofType: type, inDomain: "local.")
-        return stream
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        guard services.count < 64, services.insert(service).inserted else { return }
-        service.delegate = self
-        service.resolve(withTimeout: timeout)
-    }
-
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        guard let host = sender.hostName else { return }
-        if let url = JellyfinCompatibleDiscovery.endpoint(host: host, port: sender.port, txtRecord: sender.txtRecordData()) {
-            output.yield(url)
-        }
-        sender.stop()
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
-        PlozzLog.discovery.debug("Bonjour browser unavailable")
-        output.finish()
-    }
-
-    private func stop() {
-        browser.delegate = nil
-        browser.stop()
-        for service in services {
-            service.delegate = nil
-            service.stop()
-        }
-        services.removeAll()
     }
 }
 
 extension JellyfinCompatibleDiscovery {
+    @MainActor
+    private static func browse(type: String, timeout: TimeInterval) -> AsyncStream<URL> {
+        LocalServiceBrowser.browse(type: type, timeout: timeout) { service in
+            guard let host = service.hostName else { return nil }
+            return endpoint(host: host, port: service.port, txtRecord: service.txtRecordData())
+        }
+    }
+
     static func endpoint(host: String, port: Int, txtRecord: Data? = nil) -> URL? {
         let name = host.hasSuffix(".") ? String(host.dropLast()) : host
         let labels = name.split(separator: ".", omittingEmptySubsequences: false)

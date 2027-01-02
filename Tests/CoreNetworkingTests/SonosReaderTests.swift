@@ -36,7 +36,103 @@ final class SonosReaderTests: XCTestCase {
             } catch AppError.invalidResponse {}
         }
     }
+
+    func testTVInputUsesFeatureTwoBeforeLegacyModelNames() async throws {
+        func reader(_ fields: String) throws -> SonosReader {
+            let xml = """
+            <root xmlns="urn:schemas-upnp-org:device-1-0"><device>
+            <UDN>uuid:RINCON_TEST</UDN><roomName>TV</roomName>\(fields)
+            </device></root>
+            """
+            return try SonosReader(address: "192.168.1.10", http: DescriptionHTTP(xml: xml))
+        }
+        for fields in [
+            "<feature1>0</feature1><feature2>0x00200010</feature2>",
+            "<feature2>2097152</feature2>",
+            "<modelName>Sonos Playbar</modelName>"
+        ] {
+            let speaker = try await reader(fields).speaker(homeTheaterOnly: true)
+            XCTAssertEqual(speaker.room, "TV")
+        }
+        for fields in [
+            "<feature1>0x200000</feature1><feature2>0</feature2>",
+            "<modelName>Sonos Arc</modelName><feature2>0</feature2>",
+            "<modelName>Sonos One</modelName>"
+        ] {
+            do {
+                _ = try await reader(fields).speaker(homeTheaterOnly: true)
+                XCTFail("Listed a speaker without a TV input")
+            } catch AppError.invalidResponse {}
+        }
+    }
+
+    #if os(tvOS)
+    func testDiscoveryVerifiesLocalAddressesOnceAndCombinesMatchingSpeakers() async {
+        let http = DiscoveryHTTP()
+        let addresses = AsyncStream<String> { output in
+            for address in ["8.8.8.8", "127.0.0.1", "10.0.0.1", "10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"] {
+                output.yield(address)
+            }
+            output.finish()
+        }
+        var found = [SonosSpeaker]()
+        for await speaker in SonosDiscovery.speakers(at: addresses, http: http) { found.append(speaker) }
+        let hosts = await http.hosts
+        XCTAssertEqual(hosts.sorted(), ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"])
+        XCTAssertEqual(found.map(\.id), ["uuid:RINCON_TEST"])
+        XCTAssertEqual(found.first?.modelName, "Sonos Beam")
+    }
+
+    func testDiscoveryBoundsDeviceChecks() async {
+        let http = DiscoveryHTTP()
+        let addresses = AsyncStream<String> { output in
+            for index in 1...30 { output.yield("10.0.0.\(index)") }
+            output.finish()
+        }
+        for await _ in SonosDiscovery.speakers(at: addresses, http: http) {}
+        let hosts = await http.hosts
+        let peak = await http.peak
+        XCTAssertEqual(hosts.count, 16)
+        XCTAssertLessThanOrEqual(peak, 4)
+    }
+
+    func testLeavingPickerCancelsPendingDiscovery() async {
+        let (addresses, input) = AsyncStream<String>.makeStream()
+        let stopped = expectation(description: "Stopped Bonjour browsing")
+        input.onTermination = { event in
+            if case .cancelled = event { stopped.fulfill() }
+        }
+        let speakers = SonosDiscovery.speakers(at: addresses, http: DiscoveryHTTP())
+        let consumer = Task { for await _ in speakers { XCTFail("Unexpected result") } }
+        consumer.cancel()
+        await fulfillment(of: [stopped], timeout: 2)
+    }
+    #endif
 }
+
+#if os(tvOS)
+private actor DiscoveryHTTP: HTTPClient {
+    private(set) var hosts = [String]()
+    private(set) var peak = 0
+    private var active = 0
+
+    func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+        let host = try XCTUnwrap(baseURL.host)
+        hosts.append(host)
+        active += 1
+        defer { active -= 1 }
+        peak = max(peak, active)
+        await Task.yield()
+        let id = host == "10.0.0.3" ? "OTHER" : "RINCON_TEST"
+        let model = host == "10.0.0.4" ? "Sonos One" : "Sonos Beam"
+        let xml = """
+        <root><device><UDN>uuid:\(id)</UDN><roomName>TV</roomName><modelName>\(model)</modelName></device></root>
+        """
+        let response = try XCTUnwrap(HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil))
+        return (Data(xml.utf8), response)
+    }
+}
+#endif
 
 private struct DescriptionHTTP: HTTPClient {
     let xml: String

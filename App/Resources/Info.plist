@@ -86,6 +86,7 @@
 	<array>
 		<string>_jellyfin._tcp</string>
 		<string>_emby._tcp</string>
+		<string>_sonos._tcp</string>
 		<string>_smb._tcp</string>
 		<string>_plozz-pair._tcp</string>
 	</array>

@@ -1460,7 +1460,28 @@
         "library-covers"
       ]
     },
-    "Sources/FeatureSettings/ExperimentalSettingsView.swift|ExperimentalSettingsView|body|Button|\"Connect\"": {
+    "Sources/FeatureSettings/ExperimentalSettingsView.swift|SonosSpeakerPicker|body|SettingsCheckableRow|Text(verbatim: speaker.room)": {
+      "count": 1,
+      "reason": "Nearby rooms are discovered dynamically on the speaker setup page.",
+      "covered_by": [
+        "sonos-speaker"
+      ]
+    },
+    "Sources/FeatureSettings/ExperimentalSettingsView.swift|SonosSpeakerPicker|body|TextField|\"Speaker IP address\"": {
+      "count": 1,
+      "reason": "Manual entry is an alternative to choosing a nearby Sonos speaker.",
+      "covered_by": [
+        "sonos-speaker"
+      ]
+    },
+    "Sources/FeatureSettings/ExperimentalSettingsView.swift|SonosSpeakerPicker|body|Button|LabeledContent(\"Remove speaker\", value: speaker.room)": {
+      "count": 1,
+      "reason": "Remove is only available for an already selected speaker.",
+      "covered_by": [
+        "sonos-speaker"
+      ]
+    },
+    "Sources/FeatureSettings/ExperimentalSettingsView.swift|SonosSpeakerPicker|body|Button|\"Connect\"": {
       "count": 1,
       "reason": "Connect verifies the address entered on the speaker setup row.",
       "covered_by": [

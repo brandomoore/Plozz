@@ -16,6 +16,14 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertEqual(volume.value as? String, "0")
         XCTAssertEqual(format.value as? String, "0")
         capture("sonos-defaults", in: app)
+        let speaker = app.buttons["sonos-speaker"]
+        try focus(speaker, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.textFields["Speaker IP address"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Connect"].isEnabled)
+        XCUIRemote.shared.press(.menu)
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.hasFocus(speaker) }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed, app.debugDescription)
         try focus(volume, in: app)
         XCUIRemote.shared.press(.select)
         XCTAssertEqual(volume.value as? String, "1")
@@ -28,6 +36,40 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         XCUIRemote.shared.press(.menu)
         waitForCategoryFocus("experimental", in: app)
+        #else
+        throw XCTSkip("Simulator-only Settings review.")
+        #endif
+    }
+
+    func testChoosingNearbySonosRoomDoesNotEnableIndicators() throws {
+        #if targetEnvironment(simulator)
+        guard let room = ProcessInfo.processInfo.environment["PLOZZ_SONOS_TEST_ROOM"] else {
+            throw XCTSkip("Requires a nearby Sonos test room and a fresh simulator.")
+        }
+        let app = try launchSettings(syncEnabled: false)
+        defer { app.terminate() }
+        try focus(section("experimental", in: app), in: app)
+        XCUIRemote.shared.press(.select)
+        let speaker = app.buttons["sonos-speaker"]
+        try focus(speaker, in: app)
+        XCUIRemote.shared.press(.select)
+        let nearby = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", room)).firstMatch
+        XCTAssertTrue(nearby.waitForExistence(timeout: 12), app.debugDescription)
+        try focus(nearby, in: app)
+        capture("sonos-nearby", in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(speaker.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(speaker.label.contains(room), app.debugDescription)
+        XCTAssertEqual(app.switches["sonos-volume"].value as? String, "0")
+        XCTAssertEqual(app.switches["sonos-format"].value as? String, "0")
+        capture("sonos-selected", in: app)
+        try focus(speaker, in: app)
+        XCUIRemote.shared.press(.select)
+        let remove = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Remove speaker")).firstMatch
+        try focus(remove, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(speaker.waitForExistence(timeout: 5))
+        XCTAssertFalse(speaker.label.contains(room))
         #else
         throw XCTSkip("Simulator-only Settings review.")
         #endif

@@ -47,6 +47,7 @@ enum SonosMonitor {
         guard enabled else { return }
         var previous: SonosReading?
         while !Task.isCancelled {
+            let delay: Duration
             do {
                 let reading = try await read()
                 try Task.checkCancellation()
@@ -54,12 +55,13 @@ enum SonosMonitor {
                     if announceInitial || previous != nil { present(reading) }
                     previous = reading
                 }
-                try await Task.sleep(for: interval)
+                delay = interval
             } catch where !Task.isCancelled {
                 PlozzLog.playback.debug("Sonos reading unavailable; retrying.")
                 if !announceInitial { previous = nil }
-                try await Task.sleep(for: .seconds(10))
+                delay = .seconds(10)
             }
+            try await Task.sleep(for: delay)
         }
     }
 }

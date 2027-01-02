@@ -62,24 +62,10 @@ struct LocalHTTPDiscovery: ServerDiscovering {
             PlozzLog.discovery.error("Invalid local HTTP discovery timeout")
             return AsyncStream { $0.finish() }
         }
-        return AsyncStream { continuation in
-            let task = Task.detached(priority: .utility) {
-                await withTaskGroup(of: Void.self) { group in
-                    group.addTask {
-                        var seen = Set<URL>()
-                        let urls = candidates().filter { seen.insert($0).inserted }.prefix(Self.maximumCandidates)
-                        await probe(Array(urls), continuation: continuation)
-                    }
-                    group.addTask {
-                        do { try await Task.sleep(for: .seconds(min(timeout, 30))) }
-                        catch { return }
-                    }
-                    await group.next()
-                    group.cancelAll()
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
+        return localDiscoveryStream(timeout: min(timeout, 30)) { continuation in
+            var seen = Set<URL>()
+            let urls = candidates().filter { seen.insert($0).inserted }.prefix(Self.maximumCandidates)
+            await probe(Array(urls), continuation: continuation)
         }
     }
 

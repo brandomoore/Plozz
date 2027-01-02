@@ -29,12 +29,24 @@ public struct SonosReader: Sendable {
         self.http = http ?? Self.client
     }
 
-    public func speaker() async throws -> SonosSpeaker {
+    public func speaker(homeTheaterOnly: Bool = false) async throws -> SonosSpeaker {
         let fields = try await read(Endpoint(path: "/xml/device_description.xml"), parent: "device")
         guard let id = fields["UDN"], id.hasPrefix("uuid:RINCON_"),
               let room = fields["roomName"] ?? fields["friendlyName"], !room.isEmpty,
               let address = url.host else { throw AppError.invalidResponse }
-        return SonosSpeaker(address: address, id: id, room: room)
+        if homeTheaterOnly, !Self.hasTVInput(fields) { throw AppError.invalidResponse }
+        return SonosSpeaker(address: address, id: id, room: room, modelName: fields["modelName"])
+    }
+
+    private static func hasTVInput(_ fields: [String: String]) -> Bool {
+        if let word = fields["feature2"]?.lowercased(),
+           let flags = word.hasPrefix("0x") ? UInt32(word.dropFirst(2), radix: 16) : UInt32(word) {
+            let homeTheaterSource: UInt32 = 0x200000
+            return flags & homeTheaterSource != 0
+        }
+        guard let model = fields["modelName"]?.lowercased() else { return false }
+        return ["arc", "arc sl", "arc ultra", "beam", "beam ultra", "playbar", "playbase", "ray", "sonos amp"]
+            .contains { model == $0 || model.hasSuffix(" " + $0) }
     }
 
     public func volume() async throws -> Volume {
@@ -95,7 +107,6 @@ public struct SonosReader: Sendable {
         case 18: return "Dolby Digital 5.1"
         default: break
         }
-        // HTAudioIn packs the channel layout above the low 16-bit codec identifier.
         let codec = value & 0xffff
         if [59, 61, 63].contains(codec) { return "Dolby Atmos" }
         let main = value >> 24

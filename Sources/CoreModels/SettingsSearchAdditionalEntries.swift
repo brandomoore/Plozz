@@ -275,7 +275,7 @@ extension SettingsSearchCatalog {
         .init("request-destination", page: .seerr, title: "Default server",
               keywords: "requests Silo Seerr destination ask each time"),
         .init("sonos-speaker", page: .experimental, title: .verbatim("Sonos"),
-              keywords: "speaker soundbar IP address"),
+              keywords: "speaker soundbar nearby Bonjour IP address"),
         .init("sonos-volume", page: .experimental, title: "Show volume and mute",
               keywords: "Sonos speaker soundbar volume indicator"),
         .init("sonos-format", page: .experimental, title: "Show audio format",

@@ -6,11 +6,13 @@ public struct SonosSpeaker: Codable, Hashable, Sendable {
     public let address: String
     public let id: String
     public let room: String
+    public let modelName: String?
 
-    public init(address: String, id: String, room: String) {
+    public init(address: String, id: String, room: String, modelName: String? = nil) {
         self.address = address
         self.id = id
         self.room = room
+        self.modelName = modelName
     }
 }
 
