@@ -247,6 +247,16 @@ class ReleaseNotesToolTests(unittest.TestCase):
             previous["sections"][0]["items"] = [{"text": "TV", "platforms": ["tvOS"]}]
             path.write_text(json.dumps(data))
             self.assertEqual(self.run_tool(path, "validate").returncode, 0)
+            newest["macMarketingVersion"] = "2026.9.28"
+            newest["sections"][0]["items"].append({"text": "Desktop", "platforms": ["macOS"]})
+            path.write_text(json.dumps(data))
+            for platform, expected in (("iOS", "2026.9.25"), ("macOS", "2026.9.28")):
+                args = ["identity", "--release-id", newest["id"], "--platform", platform]
+                result = self.run_tool(path, *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["marketingVersion"], expected)
+                other = "2026.9.25" if platform == "macOS" else "2026.9.28"
+                self.assertNotEqual(self.run_tool(path, *args, "--version", other).returncode, 0)
             newest["marketingVersion"] = "2026.9.24"
             path.write_text(json.dumps(data))
             self.assertNotEqual(self.run_tool(path, "validate").returncode, 0)

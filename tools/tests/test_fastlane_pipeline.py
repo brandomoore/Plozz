@@ -583,6 +583,7 @@ puts JSON.generate(commands: harness.instance_variable_get(:@commands), body: ha
 def harness.marketing_version; "2026.9.25"; end
 def harness.sh(command)
   args = Shellwords.split(command)
+  (@commands ||= []) << command
   if command.include?("build-mac-direct.sh")
     arch = args.include?("arm64") ? "arm64" : "x86_64"
     platform = arch == "arm64" ? "AppleSilicon" : "Intel"
@@ -592,9 +593,15 @@ def harness.sh(command)
     File.write("#{path}.sha256", "hash")
     File.write(feed, "<rss/>")
     File.write(args.fetch(3).delete_prefix("GITHUB_OUTPUT="), "dmg=#{path}\nfeed=#{feed}\n")
+  elsif command.include?("gh release upload")
+    @files = args.select { |a| a.include?(".dmg") || a.end_with?(".xml") }
+  elsif command.include?("gh release edit")
+    @body = File.read(args[args.index("--notes-file") + 1])
   elsif command.include?("gh release create")
     @body = File.read(args[args.index("--notes-file") + 1])
     @files = args.select { |a| a.include?(".dmg") || a.end_with?(".xml") }
+  elsif command.include?("--json body")
+    return JSON.generate(body: "Existing paired notes")
   elsif command.include?("gh release view")
     return JSON.generate(assets: @files.map { |p|
       {name: File.basename(p), digest: "sha256:#{Digest::SHA256.file(p).hexdigest}"}
@@ -602,8 +609,9 @@ def harness.sh(command)
   end
   ""
 end
-harness.tag_github_release("45", "Approved notes", true, "2026.9.29", mac: true)
+harness.tag_github_release("45", "Approved notes", true, "2026.9.29", mac: true, companion: ENV["COMPANION"] == "1")
 puts JSON.generate(body: harness.instance_variable_get(:@body),
+                   commands: harness.instance_variable_get(:@commands),
                    files: harness.instance_variable_get(:@files).map { |p| File.basename(p) })
 """
         result = self.ruby(source)
@@ -617,6 +625,16 @@ puts JSON.generate(body: harness.instance_variable_get(:@body),
             self.assertIn(name, result["files"])
             self.assertIn(name + ".sha256", result["files"])
             self.assertIn(f"{arch}.xml", result["files"])
+        companion = self.ruby(source, COMPANION="1")
+        self.assertTrue(companion["body"].startswith("Existing paired notes"))
+        self.assertIn("Approved notes", companion["body"])
+        self.assertEqual(companion["files"], result["files"])
+        commands = "\n".join(companion["commands"])
+        self.assertIn("tag -a release/045-mac ", commands)
+        self.assertNotIn("tag -a release/045 ", commands)
+        self.assertIn("gh release upload release/045 ", commands)
+        self.assertNotIn("gh release create", commands)
+        self.assertNotIn("--clobber", commands)
 
     def test_altool_workaround_ignores_benign_resume_path_error_only(self) -> None:
         source = r"""

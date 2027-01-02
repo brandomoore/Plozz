@@ -272,6 +272,7 @@ def marketing_version
     release_id = ENV["PLOZZ_RELEASE_ID"].to_s.strip
     override = ENV["PLOZZ_MARKETING_VERSION"].to_s.strip
     arguments += ["--release-id", release_id] unless release_id.empty?
+    arguments += ["--platform", "macOS"] if ENV["PLOZZ_RELEASE_PLATFORM"] == "macOS"
     arguments += ["--version", override] unless override.empty?
     JSON.parse(sh(arguments.shelljoin)).fetch("marketingVersion")
   end
@@ -437,7 +438,8 @@ def release_notes_entry
     validator = File.expand_path("../tools/release-notes.py", __dir__)
     sh(
       "#{validator.shellescape} --catalog #{catalog_path.shellescape} validate " \
-      "--release-id #{release_id.shellescape} --version #{marketing_version.shellescape}"
+      "--release-id #{release_id.shellescape} --version #{marketing_version.shellescape}" \
+      "#{ENV['PLOZZ_RELEASE_PLATFORM'] == 'macOS' ? ' --platform macOS' : ''}"
     )
     catalog = JSON.parse(File.read(catalog_path))
     catalog.fetch("releases").find { |entry| entry.fetch("id") == release_id }
@@ -489,7 +491,8 @@ def validate_release_notes_build(entry, build_number)
   sh(
     "#{validator.shellescape} --catalog #{catalog_path.shellescape} validate " \
     "--release-id #{entry.fetch('id').shellescape} " \
-    "--version #{marketing_version.shellescape} --build #{build_number}"
+    "--version #{marketing_version.shellescape} --build #{build_number}" \
+    "#{ENV['PLOZZ_RELEASE_PLATFORM'] == 'macOS' ? ' --platform macOS' : ''}"
   )
 end
 
@@ -563,7 +566,26 @@ def mac_release_assets
   end
 end
 
-def tag_github_release(build_number, notes, testflight, release_version, mac: false)
+def verify_mac_companion(entry)
+  tag = release_build_tag(entry.fetch("build"))
+  sh("cd .. && git fetch --no-tags origin refs/tags/#{tag}:refs/tags/#{tag}")
+  sh("cd .. && git merge-base --is-ancestor refs/tags/#{tag} HEAD")
+  original = JSON.parse(sh("cd .. && git show refs/tags/#{tag}:App/Resources/ReleaseNotes.json | " \
+                           "jq -c '.releases[] | select(.id == \"#{tag}\")'"))
+  unless original.except("sections", "macMarketingVersion") == entry.except("sections", "macMarketingVersion") &&
+         !release_notes_text(original, "macOS") &&
+         RELEASE_TARGETS.all? { |t| release_notes_text(original, t[:notes_platform]) == release_notes_text(entry, t[:notes_platform]) }
+    UI.user_error!("The companion must preserve the published paired release and add only Mac notes.")
+  end
+  existing = JSON.parse(sh("cd .. && gh release view #{tag} --json isDraft,isImmutable,assets"))
+  if existing["isDraft"] || existing["isImmutable"] ||
+     existing.fetch("assets").any? { |a| a.fetch("name").match?(/\.dmg(?:\.sha256)?$|^(arm64|x86_64)\.xml$/) } ||
+     !sh("cd .. && git ls-remote --refs origin refs/tags/#{tag}-mac").strip.empty?
+    UI.user_error!("Cannot append a new Mac build to #{tag}. Inspect the release before proceeding.")
+  end
+end
+
+def tag_github_release(build_number, notes, testflight, release_version, mac: false, companion: false)
   return UI.important("No build number available; skipping release tag.") if build_number.nil? || build_number.to_s.strip.empty?
 
   # APPEND the override rather than `||=`-ing it. The host injects
@@ -581,7 +603,8 @@ def tag_github_release(build_number, notes, testflight, release_version, mac: fa
     [ENV["GIT_CONFIG_PARAMETERS"], "'safe.bareRepository=all'"]
       .compact.reject(&:empty?).join(" ")
   ident = "-c user.name='Brandon Moore' -c user.email='16313090+thatcube@users.noreply.github.com'"
-  tag = release_build_tag(build_number)
+  release_tag = release_build_tag(build_number)
+  tag = companion ? "#{release_tag}-mac" : release_tag
 
   begin
     current = release_build_components(build_number)
@@ -623,6 +646,7 @@ def tag_github_release(build_number, notes, testflight, release_version, mac: fa
   end
 
   assets = mac ? mac_release_assets : []
+  tag = release_tag
   version = "#{release_version} (#{build_number})"
   date = Time.now.strftime("%Y-%m-%d")
   body = +"Plozz #{version} — #{date}\nApple version #{marketing_version}, build #{build_number}\n"
@@ -639,11 +663,20 @@ def tag_github_release(build_number, notes, testflight, release_version, mac: fa
   body << "\n[Compare changes](https://github.com/brandomoore/Plozz/compare/#{prev_tag}...#{tag})\n" if prev_tag
 
   file = Tempfile.new(["release-#{build_number}", ".md"])
-  file.write(body)
-  file.close
   flag = "--prerelease"
   begin
-    sh("cd .. && gh release create #{tag} --verify-tag --title #{version.shellescape} --notes-file #{file.path.shellescape} #{flag} #{assets.shelljoin}")
+    if companion
+      sh("cd .. && gh release upload #{tag} #{assets.shelljoin}")
+      existing = JSON.parse(sh("cd .. && gh release view #{tag} --json body")).fetch("body")
+      body = "#{existing.rstrip}\n\n## macOS\n\n#{body}"
+    end
+    file.write(body)
+    file.close
+    if companion
+      sh("cd .. && gh release edit #{tag} --notes-file #{file.path.shellescape}")
+    else
+      sh("cd .. && gh release create #{tag} --verify-tag --title #{version.shellescape} --notes-file #{file.path.shellescape} #{flag} #{assets.shelljoin}")
+    end
     if mac
       uploaded = JSON.parse(sh("cd .. && gh release view #{tag} --json assets")).fetch("assets")
       assets.each do |path|
@@ -653,7 +686,7 @@ def tag_github_release(build_number, notes, testflight, release_version, mac: fa
         end
       end
     end
-    UI.success("Created GitHub pre-release #{tag} (#{version})")
+    UI.success("Published GitHub release assets and notes for #{tag} (#{version})")
   rescue => e
     UI.user_error!("TestFlight uploaded. Inspect GitHub release #{tag} before recovering DMGs: #{e.message}") if mac
     note_release_tagging_failure(
@@ -678,6 +711,7 @@ desc "Archive tvOS and iOS/iPadOS IPAs, or only the Mac PKG with platform:macos"
 lane :build do |options|
   AppleBuildLease.with_shared("plozz/fastlane/build") do
   targets = beta_targets(options)
+  ENV["PLOZZ_RELEASE_PLATFORM"] = targets == [MAC_BETA_TARGET] ? "macOS" : nil
   # App Store Connect rejects beta-SDK builds, and this machine's active toolchain
   # may be a beta — force a release Xcode before anything compiles.
   select_release_xcode
@@ -744,6 +778,7 @@ desc "Upload tvOS and iOS/iPadOS to TestFlight, or only Mac with platform:macos"
 lane :beta do |options|
   AppleBuildLease.with_shared("plozz/fastlane/beta") do
   targets = beta_targets(options)
+  ENV["PLOZZ_RELEASE_PLATFORM"] = targets == [MAC_BETA_TARGET] ? "macOS" : nil
   require_sentry_symbols
   api_key = asc_api_key
   # Archive provenance only: the same binary may later ship on the App Store.
@@ -754,8 +789,10 @@ lane :beta do |options|
   unless has_mac == (targets == [MAC_BETA_TARGET])
     UI.user_error!("The selected release notes do not match the requested TestFlight platforms.")
   end
+  companion = entry.key?("macMarketingVersion")
   if has_mac && RELEASE_TARGETS.any? { |target| release_notes_text(entry, target[:notes_platform]) }
-    UI.user_error!("Use a dedicated macOS-only release entry for a Mac beta.")
+    UI.user_error!("Use a dedicated macOS-only entry or specify a Mac companion version.") unless companion
+    verify_mac_companion(entry)
   end
   require_open_testflight_version(targets)
   notes_by_target = targets.to_h do |target|
@@ -797,7 +834,7 @@ lane :beta do |options|
     github_release_notes(entry, targets),
     true,
     entry.fetch("version"),
-    mac: has_mac
+    mac: has_mac, companion: companion
   )
   report_release_tagging_failures
   end
