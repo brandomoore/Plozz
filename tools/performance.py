@@ -610,6 +610,13 @@ SCENARIOS = {
         for provider in ("plex", "combined")
         for strategy in ("eager", "deferred")
     },
+    "share-home-relaunch": {
+        "suite": "network", "target": "ProviderShareTests",
+        "test": "ShareProviderWatchTests/testPerformanceShareHomeRelaunch",
+        "file": "Tests/ProviderShareTests/ShareHomeRowFilterTests.swift",
+        "description": "Reopen a saved 10,000-movie share and load libraries, Continue Watching and Latest.",
+        "counters": ["librariesUs", "continueWatchingUs", "latestUs", "cards"],
+    },
     "share-home-row-filters": {
         "suite": "network", "target": "ProviderShareTests",
         "test": "ShareProviderWatchTests/testPerformanceShareHomeRowFilters",

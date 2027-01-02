@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreModels
 import CoreNetworking
 import Foundation
@@ -155,8 +156,7 @@ final class SeekScrubCoordinator {
             ScrubDiagnostics.note("resume-confirm: start t=\(String(format: "%.2f", engine.currentTime)) enginePaused=\(engine.isPaused)")
             var lastTime = engine.currentTime
             var kicks = 0
-            // A keyframe snap can advance the clock once even when playback stays
-            // frozen.
+            // A keyframe snap can advance the clock once while playback stays frozen.
             var advancingStreak = 0
             var attempt = 0
             var checks = 0
@@ -169,6 +169,7 @@ final class SeekScrubCoordinator {
                 // synchronization.
                 if attempt > 0, stalled, engine.isDrivingPostSeekPlayback ||
                     (engine.nowPlayingPlayer.map { $0.timeControlStatus != .paused } ?? false) {
+                    engine.nowPlayingPlayer.map(Self.startIfBuffered)
                     try? await Task.sleep(nanoseconds: 300_000_000)
                     if Task.isCancelled { return }
                     let now = engine.currentTime
@@ -215,6 +216,16 @@ final class SeekScrubCoordinator {
     }
 
     static let resumeConfirmMaximumChecks = 50
+
+    /// A server converting at playing speed never builds the cushion AVPlayer waits for.
+    private static func startIfBuffered(_ player: AVPlayer) {
+        guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+              player.reasonForWaitingToPlay == .toMinimizeStalls, let item = player.currentItem else { return }
+        let now = item.currentTime()
+        guard let loaded = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.containsTime(now) }),
+              (loaded.end - now).seconds >= 6 else { return }
+        player.playImmediately(atRate: player.rate > 0 ? player.rate : player.defaultRate)
+    }
 
     func cancelResumeConfirm() {
         resumeConfirmTask?.cancel()

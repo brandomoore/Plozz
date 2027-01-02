@@ -205,6 +205,13 @@ final class ShareMediaParserTests: XCTestCase {
         XCTAssertEqual(movie("Movies/1917 (2019).mkv"), .init(title: "1917", year: 2019))
     }
 
+    func testStackedMoviePartsRequireSeparateTokens() {
+        XCTAssertEqual(ShareMediaParser.stackedPartToken(fileName: "Film.Disc 02.mkv"), "disc2")
+        XCTAssertEqual(ShareMediaParser.stackedPartToken(fileName: "Film.PT03.mkv"), "pt3")
+        XCTAssertNil(ShareMediaParser.stackedPartToken(fileName: "Film.Counterpart2.mkv"))
+        XCTAssertNil(ShareMediaParser.stackedPartToken(fileName: "Film.Part123.mkv"))
+    }
+
     func testYearOnlyFolderDoesNotBecomeMovieIdentity() {
         let grouping = ShareMediaParser.movieGrouping(
             relPath: "Movies/2024/Actual Movie (2019).mkv",
@@ -283,6 +290,10 @@ final class ShareMediaParserTests: XCTestCase {
         XCTAssertEqual(ShareMediaParser.seasonNumber(fromFolder: "Season 03"), 3)
         XCTAssertEqual(ShareMediaParser.seasonNumber(fromFolder: "S3"), 3)
         XCTAssertEqual(ShareMediaParser.seasonNumber(fromFolder: "Staffel 2"), 2)
+        XCTAssertEqual(ShareMediaParser.seasonNumber(fromFolder: " Series 003 "), 3)
+        XCTAssertEqual(ShareMediaParser.seasonNumber(fromFolder: "S0003"), 3)
+        XCTAssertNil(ShareMediaParser.seasonNumber(fromFolder: "S 3"))
+        XCTAssertNil(ShareMediaParser.seasonNumber(fromFolder: "Season 2 Extended"))
         XCTAssertEqual(ShareMediaParser.seasonNumber(fromFolder: "Specials"), 0)
         XCTAssertNil(ShareMediaParser.seasonNumber(fromFolder: "Anime"))
         XCTAssertNil(ShareMediaParser.seasonNumber(fromFolder: "Series"))

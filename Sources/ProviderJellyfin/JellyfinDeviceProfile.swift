@@ -26,12 +26,10 @@ public struct JellyfinDeviceProfile: Sendable, Hashable {
         self.version = version
     }
 
-    /// The MediaBrowser authorization header may contain a token. Redact the entire value
-    /// before logging.
-    public func authorizationHeaderValue(token: String? = nil) -> String {  // l10n:content — HTTP header value, not user-facing text
+    /// Redact the entire value before logging. It can contain a token.
+    public func authorizationHeaderValue(token: String? = nil, namesClient: Bool = true) -> String {  // l10n:content — HTTP header value, not user-facing text
         let deviceName = device.addingPercentEncoding(withAllowedCharacters: Self.deviceCharacters) ?? ClientDevice.modelName
-        var parts = [
-            "Client=\(quoted(client))",
+        var parts = (namesClient ? ["Client=\(quoted(client))"] : []) + [
             "Device=\(quoted(deviceName))",
             "DeviceId=\(quoted(deviceID))",
             "Version=\(quoted(version))"

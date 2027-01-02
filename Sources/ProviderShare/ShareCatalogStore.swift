@@ -127,7 +127,9 @@ actor ShareCatalogStore {
         if becameReady {
             normalizedMetadataReady = true
             repairAllLocalMetadataProjections()
-            repairFilenameProviderIDs()
+            if !connection.hasMetaFlag(CatalogConnection.filenameProjection) {
+                repairFilenameProviderIDs()
+            }
         }
         emitCatalogDiagnosticsOnce()
     }
@@ -233,8 +235,8 @@ actor ShareCatalogStore {
         while isSuspended {
             guard !Task.isCancelled else { return false }
             let id = UUID()
-            let resumed = await withTaskCancellationHandler {
-                await withCheckedContinuation { continuation in
+            let resumed = await withTaskCancellationHandler(operation: {
+                await withCheckedContinuation(isolation: self) { continuation in
                     if Task.isCancelled {
                         continuation.resume(returning: false)
                     } else if !isSuspended {
@@ -243,9 +245,9 @@ actor ShareCatalogStore {
                         suspendedReadWaiters[id] = continuation
                     }
                 }
-            } onCancel: {
+            }, onCancel: {
                 Task { await self.cancelSuspendedReadWaiter(id) }
-            }
+            }, isolation: self)
             guard resumed else { return false }
         }
         return !Task.isCancelled
@@ -328,7 +330,7 @@ actor ShareCatalogStore {
         scanID: Int64,
         now: Date = Date(),
         scanGeneration: UUID? = nil,
-        recordPlayableInventory: Bool = true
+        directory: (path: String, modifiedAt: Date?, listing: String?, playablePaths: [String])? = nil
     ) async -> Bool {
         ensureOpen()
         let operationRevision = lifecycleRevision
@@ -408,7 +410,15 @@ actor ShareCatalogStore {
                     )
                     guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
                 }
-                return true
+                if let directory {
+                    guard end == assets.count else { return true }
+                    return writePlayablePaths(directory.playablePaths, scanID: scanID)
+                        && recordDirectory(
+                            relPath: directory.path, modifiedAt: directory.modifiedAt,
+                            listing: directory.listing, scanID: scanID, scanGeneration: scanGeneration
+                        )
+                }
+                return writePlayablePaths(assets[index..<end].map(\.relPath), scanID: scanID)
             }
             guard committed else {
                 PlozzLog.boot("share.catalog asset upsert rolled back count=\(end - index)")
@@ -419,13 +429,6 @@ actor ShareCatalogStore {
             if index < assets.count { await yieldAtWriteChunkBoundary() }
         }
         reassociateArtwork(afterUpserting: assets)
-        if recordPlayableInventory {
-            _ = upsertPlayablePaths(
-                assets.map(\.relPath),
-                scanID: scanID,
-                scanGeneration: scanGeneration
-            )
-        }
         if slowestChunkMs >= 20 {
             PlozzLog.boot(
                 "share.catalog slow upsert files=\(assets.count) total=\(Int(Date().timeIntervalSince(started) * 1_000))ms maxChunk=\(slowestChunkMs)ms"
@@ -2052,6 +2055,7 @@ actor ShareCatalogStore {
                 sourceRevision: self.columnText(stmt, 1)
             ))
         }
+        guard !parsedSidecars.isEmpty || !storedValues.isEmpty else { return }
         var currentLocalVersions: [String: Int] = [:]
         query("""
         SELECT item_id, local_version FROM metadata_enrichment_state
@@ -2235,25 +2239,27 @@ actor ShareCatalogStore {
         var materialized: [String: [String: String]] = [:]
         struct MovieRow { var relPath: String; var groupKey: String; var explicitJSON: String? }
         var movieRows: [MovieRow] = []
-        query("""
+        guard connection.cancellableRead("""
         SELECT rel_path, COALESCE(movie_group_key, movie_key, rel_path), explicit_ids_json
         FROM assets WHERE library='movies' AND kind='movie' AND explicit_ids_json IS NOT NULL;
-        """) { stmt in
-            guard let relPath = self.columnText(stmt, 0), let group = self.columnText(stmt, 1) else { return }
+        """, bind: { _ in }, continueAfterRow: { stmt in
+            guard let relPath = self.columnText(stmt, 0), let group = self.columnText(stmt, 1) else { return true }
             movieRows.append(MovieRow(relPath: relPath, groupKey: group, explicitJSON: self.columnText(stmt, 2)))
-        }
+            return true
+        }) else { return false }
         let movieRowsByGroup = Dictionary(grouping: movieRows, by: \.groupKey)
         var representatives: [String: String] = [:]
         if !movieRows.isEmpty {
-            query("""
+            guard connection.cancellableRead("""
             SELECT COALESCE(movie_group_key, movie_key), MIN(rel_path) FROM assets
             WHERE library='movies' AND kind='movie'
             GROUP BY COALESCE(movie_group_key, movie_key);
-            """) { stmt in
+            """, bind: { _ in }, continueAfterRow: { stmt in
                 guard let group = self.columnText(stmt, 0),
-                      let path = self.columnText(stmt, 1) else { return }
+                      let path = self.columnText(stmt, 1) else { return true }
                 representatives[group] = path
-            }
+                return true
+            }) else { return false }
         }
         for (groupKey, rows) in movieRowsByGroup {
             let ids = ShareExplicitIDPolicy.unambiguous(
@@ -2266,13 +2272,14 @@ actor ShareCatalogStore {
 
         struct SeriesRow { var seriesKey: String; var explicitJSON: String? }
         var seriesRows: [SeriesRow] = []
-        query("""
+        guard connection.cancellableRead("""
         SELECT series_key, explicit_ids_json FROM assets
         WHERE kind='episode' AND series_key IS NOT NULL AND explicit_ids_json IS NOT NULL;
-        """) { stmt in
-            guard let key = self.columnText(stmt, 0) else { return }
+        """, bind: { _ in }, continueAfterRow: { stmt in
+            guard let key = self.columnText(stmt, 0) else { return true }
             seriesRows.append(SeriesRow(seriesKey: key, explicitJSON: self.columnText(stmt, 1)))
-        }
+            return true
+        }) else { return false }
         for (seriesKey, rows) in Dictionary(grouping: seriesRows, by: \.seriesKey) {
             let ids = ShareExplicitIDPolicy.unambiguous(
                 rows.compactMap { decodeJSON([String: String].self, $0.explicitJSON) }
@@ -2317,7 +2324,7 @@ actor ShareCatalogStore {
         sqlite3_finalize(stmt)
         guard ok else { return false }
         localMetadataPresence.cached = nil
-        return true
+        return exec("INSERT OR REPLACE INTO meta(key,value) VALUES('\(CatalogConnection.filenameProjection)','1');")
     }
 
     // MARK: - Enrichment (scan-time metadata resolution, persisted)
@@ -2538,6 +2545,10 @@ actor ShareCatalogStore {
         }
     }
 
+    func populatedLibraries() async -> Set<CatalogLibrary> {
+        await withCatalogRead(unavailable: []) { readQueries.populatedLibraries() }
+    }
+
     func metadataCountPerSource() async -> [MetadataSource: Int] {
         await withCatalogRead(unavailable: [:]) {
             readQueries.metadataCountPerSource()
@@ -2704,6 +2715,10 @@ actor ShareCatalogStore {
 
     func canonicalItemID(_ id: String) async -> String {
         await withCatalogRead(unavailable: id) { readQueries.canonicalItemID(id) }
+    }
+
+    func canonicalItemIDs(_ ids: [String]) async -> [String: String] {
+        await withCatalogRead(unavailable: [:]) { readQueries.canonicalItemIDs(ids) }
     }
 
     func watchStateAliases(for itemIDs: [String]) async -> [String: String] {
@@ -2906,8 +2921,12 @@ extension ShareCatalogStore {
         ensureOpen()
         guard admits(scanGeneration), db != nil else { return false }
         guard !relPaths.isEmpty else { return true }
-        guard exec("BEGIN IMMEDIATE;") else { return false }
+        return connection.withImmediateTransaction {
+            writePlayablePaths(relPaths, scanID: scanID)
+        }
+    }
 
+    private func writePlayablePaths(_ relPaths: [String], scanID: Int64) -> Bool {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """
         INSERT INTO playable_inventory(rel_path, parent_dir, last_scan)
@@ -2915,18 +2934,11 @@ extension ShareCatalogStore {
         ON CONFLICT(rel_path) DO UPDATE SET
           parent_dir=excluded.parent_dir,
           last_scan=excluded.last_scan;
-        """, -1, &stmt, nil) == SQLITE_OK, let stmt else {
-            _ = exec("ROLLBACK;")
-            return false
-        }
+        """, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
 
-        var succeeded = true
         for relPath in Set(relPaths) {
-            guard admits(scanGeneration) else {
-                succeeded = false
-                break
-            }
+            guard !Task.isCancelled else { return false }
             sqlite3_reset(stmt)
             sqlite3_clear_bindings(stmt)
             bindText(stmt, 1, relPath)
@@ -2935,14 +2947,7 @@ extension ShareCatalogStore {
             } ?? ""
             bindText(stmt, 2, parentDir)
             sqlite3_bind_int64(stmt, 3, scanID)
-            if sqlite3_step(stmt) != SQLITE_DONE {
-                succeeded = false
-                break
-            }
-        }
-        guard succeeded, exec("COMMIT;") else {
-            _ = exec("ROLLBACK;")
-            return false
+            guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
         }
         return true
     }
@@ -3017,22 +3022,23 @@ extension ShareCatalogStore {
         return out
     }
 
+    @discardableResult
     func recordDirectory(
         relPath: String,
         modifiedAt: Date?,
         listing: String? = nil,
         scanID: Int64,
         scanGeneration: UUID? = nil
-    ) {
+    ) -> Bool {
         ensureOpen()
-        guard admits(scanGeneration), db != nil else { return }
+        guard admits(scanGeneration), db != nil else { return false }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """
         INSERT INTO dir_state(rel_path, modified_at, last_scan, listing) VALUES(?,?,?,?)
         ON CONFLICT(rel_path) DO UPDATE SET
             modified_at=excluded.modified_at, last_scan=excluded.last_scan,
             listing=excluded.listing;
-        """, -1, &stmt, nil) == SQLITE_OK else { return }
+        """, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, relPath)
         // Zero means the server supplied no mtime and must never qualify a directory for
@@ -3040,7 +3046,7 @@ extension ShareCatalogStore {
         sqlite3_bind_double(stmt, 2, modifiedAt?.timeIntervalSince1970 ?? 0)
         sqlite3_bind_int64(stmt, 3, scanID)
         bindOptText(stmt, 4, listing)
-        _ = sqlite3_step(stmt)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     @discardableResult
@@ -3133,8 +3139,8 @@ extension ShareCatalogStore {
     }
 
     func keepUnreadableDirectory(_ relPath: String, scanID: Int64, scanGeneration: UUID? = nil) -> Bool {
-        recordDirectory(relPath: relPath, modifiedAt: nil, scanID: scanID, scanGeneration: scanGeneration)
-        guard admits(scanGeneration), db != nil else { return false }
+        guard recordDirectory(relPath: relPath, modifiedAt: nil, scanID: scanID, scanGeneration: scanGeneration)
+        else { return false }
         return connection.withImmediateTransaction {
             [
                 "assets", "extras", "local_metadata_files", "local_artwork_files",

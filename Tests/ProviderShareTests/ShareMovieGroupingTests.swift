@@ -259,6 +259,33 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(canonical, other)
     }
 
+    func testReintroducedMovieTakesPrecedenceOverItsHistoricalWatchAlias() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        await scan(["": [dir("Movies")], "Movies": [file("Heat (1995).mkv"), file("Heat (1986).mkv")]], into: store)
+        let movies = await store.movies(offset: 0, limit: 10)
+        let newer = try XCTUnwrap(movies.first { $0.productionYear == 1995 })
+        let older = try XCTUnwrap(movies.first { $0.productionYear == 1986 })
+        try fixture.execute("""
+            INSERT OR REPLACE INTO movie_alias(alias_id, group_key)
+            SELECT old.movie_key, COALESCE(new.movie_group_key, new.movie_key)
+            FROM assets old, assets new WHERE old.year=1986 AND new.year=1995;
+            INSERT OR REPLACE INTO movie_alias(alias_id, group_key)
+            SELECT 'f:' || old.rel_path, COALESCE(new.movie_group_key, new.movie_key)
+            FROM assets old, assets new WHERE old.year=1986 AND new.year=1995;
+            INSERT INTO movie_alias(alias_id, group_key)
+            SELECT 'f:removed.mkv', COALESCE(movie_group_key, movie_key) FROM assets WHERE year=1995;
+            """)
+        let aliases = await store.watchStateAliases(for: [older.id, newer.id])
+        XCTAssertEqual(aliases[older.id], older.id)
+        XCTAssertEqual(aliases[newer.id], newer.id)
+        let single = await store.watchStateAliases(for: [newer.id])
+        XCTAssertNil(single[older.id])
+        XCTAssertNil(single[ShareCatalogID.file("Movies/Heat (1986).mkv")])
+        XCTAssertEqual(single[ShareCatalogID.file("removed.mkv")], newer.id)
+    }
+
     func testWatchAliasLookupIsBoundedToRequestedMovie() async {
         let store = ShareCatalogStore(accountKey: "watch-alias-page", directory: tempDir())
         let tree: [String: [RemoteFileEntry]] = [
@@ -281,6 +308,12 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(Set(aliases.values), [heat.id])
         XCTAssertTrue(aliases.keys.contains { $0.contains("Heat (1995) 2160p") })
         XCTAssertFalse(aliases.keys.contains { $0.contains("Dune") })
+        let oldFile = ShareCatalogID.file("Movies/Heat (1995)/Heat (1995) 1080p.mkv")
+        let missing = (0..<1_001).map { "f:Unknown-\($0).mkv" }
+        let resolved = await store.canonicalItemIDs(missing + [oldFile, heat.id, oldFile])
+        XCTAssertEqual(resolved[oldFile], heat.id)
+        XCTAssertEqual(resolved[heat.id], heat.id)
+        XCTAssertTrue(missing.allSatisfy { resolved[$0] == nil || resolved[$0] == $0 })
     }
 
     /// A stale identity index can still refer to a movie by its `f:<path>` file ID.

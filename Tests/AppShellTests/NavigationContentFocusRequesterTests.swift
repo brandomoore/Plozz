@@ -6,6 +6,40 @@ import CoreUI
 
 @MainActor
 final class NavigationContentFocusRequesterTests: XCTestCase {
+    func testSidebarOverlappingHomeCannotReceiveItsEntryRequest() {
+        let window = RecreatedFocusItemsWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let marker = UIView(frame: window.bounds)
+        root.view.addSubview(marker)
+        let home = UIScrollView(frame: window.bounds)
+        root.view.addSubview(home)
+        let region = NavigationEntryFocusRegionView(frame: home.bounds)
+        region.preference = .content
+        home.addSubview(region)
+        window.page.frame = CGRect(x: 80, y: 720, width: 620, height: 76)
+        home.addSubview(window.page)
+
+        let sidebar = UIButton()
+        root.view.addSubview(sidebar)
+        window.extraItems = [sidebar]
+        for frame in [home.bounds, window.page.frame] {
+            region.frame = frame
+            sidebar.frame = CGRect(x: 0, y: frame.minY, width: 374, height: 66)
+            XCTAssertTrue(NativeFocusRegion.contains(sidebar, in: region))
+            XCTAssertTrue(NavigationContentFocusRequester.firstTarget(
+                in: window, relativeTo: marker, isRightToLeft: false
+            ) === window.page)
+        }
+        window.page.removeFromSuperview()
+        window.includesPage = false
+        XCTAssertTrue(NavigationContentFocusRequester.entrySelection(
+            in: window, relativeTo: marker, isRightToLeft: false
+        ).awaitsLayout)
+    }
+
     func testMountedEntryWaitsForItsNativeFocusItems() {
         let window = RecreatedFocusItemsWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
         window.includesPage = false

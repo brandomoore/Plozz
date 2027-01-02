@@ -12,7 +12,8 @@ artwork changes. Reserve space for late actions so Play does not move.
 On Apple TV and mobile, a cold carousel can open with one live Continue
 Watching, Recently Added or Watchlist slide. Skip a higher-priority feed
 only after it answers empty. A cached row is not an answer. A verified
-Continue Watching preview qualifies; appending older cards must not remove
+Continue Watching preview qualifies. On Apple TV, finishing Recently Added
+must not restart that preview. Appending older cards must not remove
 the opener. Recheck eligibility during full curation. Never save the
 provisional slide as a lineup.
 

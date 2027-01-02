@@ -74,6 +74,18 @@ resume. Repair only unfinished children and read them back. A partial
 failure retries the container, not a per-episode checkpoint. The parent
 timestamp cannot protect a concurrent play of a child.
 
+## Remote control
+
+A server offers controls only after the session declares
+`SupportsMediaControl` and holds an open socket. Keep `PlayableMediaTypes`
+empty, or clients offer to start titles here. Jellyfin drops the session when
+its last socket closes, so close it after the stop report. A paused session
+disappears after five minutes of silence; the paused check-in prevents that.
+
+Emby attaches the socket to the app name stored with the access token, not
+the one in the request. Playback reports and capabilities leave the name out
+so older sign-ins don't split into a playing session without controls.
+
 ## Playback negotiation
 
 Browsing metadata cannot establish version count. A bridge can expose one

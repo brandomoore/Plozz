@@ -975,8 +975,8 @@ final class HeroRecomputeKeyTests: XCTestCase {
         XCTAssertNil(key([.continueWatching, .libraries]).availableOpener)
         let ready = key([.libraries])
         XCTAssertEqual(ready.availableOpener, .featured)
-        XCTAssertEqual(ready.discoveryOpening, key([], id: "updated").discoveryOpening)
-        XCTAssertNotEqual(ready.discoveryOpening, key([], revision: 1).discoveryOpening)
+        XCTAssertEqual(ready.opening, key([], id: "updated").opening)
+        XCTAssertNotEqual(ready.opening, key([], revision: 1).opening)
         XCTAssertTrue(ready.openingKey(for: .featured).canRetainLineup(for: key([])))
     }
 
@@ -1776,6 +1776,24 @@ final class HomeHeroDisplayResolverTests: XCTestCase {
         XCTAssertTrue(opening.canRetainLineup(for: key(settings, content: .init(latest: [recent], watchlist: [item("saved")]))))
         XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(continueWatching: [item("resume")], latest: [recent]))))
         XCTAssertFalse(opening.canRetainLineup(for: key(settings, content: .init(latest: [item("42").taggingSource("b")]))))
+    }
+
+    func testResumeOpeningWaitsForHistoryButSurvivesRecentlyAddedFinishing() {
+        let settings = settings(sources: [.continueWatching, .recentlyAdded], hideWatched: true)
+        var resume = item("resume").taggingSource("account")
+        resume.resumePosition = 120
+        func pending(_ rows: Set<HomeRowKind>) -> HeroRecomputeKey {
+            HeroRecomputeKey(content: .init(continueWatching: [resume]), settings: settings,
+                             randomLibraries: [], awaitingLiveHome: true, pendingHeroFeeds: rows)
+        }
+        XCTAssertNil(pending([.continueWatching, .recentlyAdded]).opening)
+        let first = pending([.recentlyAdded])
+        XCTAssertNotNil(first.opening)
+        XCTAssertEqual(first.opening, key(settings, content: .init(
+            continueWatching: [resume], latest: [item("late")]
+        )).opening)
+        resume.resumePosition = 240
+        XCTAssertNotEqual(first.opening, pending([.recentlyAdded]).opening)
     }
 
     func testResumeOpenerSurvivesAnAppendedTailButNotAChangedPosition() {
