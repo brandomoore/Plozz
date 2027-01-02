@@ -143,7 +143,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .topShelf: ["Top Shelf"]
         case .downloads: ["Downloads"]
         case .profiles: ["Profiles"]
-        case .sync: ["iCloud Sync"]
+        case .sync: ["Sync & Transfer"]
         case .metadata: ["Metadata Providers"]
         case .diagnostics: ["Help & Diagnostics"]
         case .trackers: ["Trackers"]

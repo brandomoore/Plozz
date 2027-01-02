@@ -59,7 +59,7 @@ struct PlozziOSSyncSetupSettingsView: View {
                 centered { ProgressView() }
             }
         }
-        .navigationTitle("iCloud Sync")
+        .navigationTitle("Sync & Transfer")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if case .idle = model.phase { model.startDiscovery() } }
         .onChange(of: model.canSend, initial: true) { _, _ in model.authorizationDidChange() }
@@ -208,7 +208,7 @@ struct PlozziOSSyncSetupSettingsView: View {
                 }
             }
 
-            SettingsSectionGroup("Set Up Another Device") {
+            SettingsSectionGroup("Send Setup") {
                 if model.discoveryDenied {
                     PlozziOSLocalNetworkRecovery(retry: restartDiscovery)
                 } else if model.nearbyDevices.isEmpty {
@@ -253,8 +253,9 @@ struct PlozziOSSyncSetupSettingsView: View {
 
             SettingsSectionGroup("This Device") {
                 Button { scannedSourceInvite = nil; showReceive = true } label: {
-                    Label("Set Up From Another Device", systemImage: "qrcode")
+                    Label("Receive Setup", systemImage: "square.and.arrow.down")
                 }
+                .settingsActionRow()
             }
 
             if !appModel.pendingSyncedServers.isEmpty {

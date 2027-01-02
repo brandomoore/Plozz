@@ -70,9 +70,9 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         }
         if !music.isHittable { app.swipeUp() }
         XCTAssertTrue(music.isHittable)
-        let transfer = app.buttons["Set Up from Another Device"]
-        XCTAssertTrue(transfer.exists)
-        XCTAssertGreaterThanOrEqual(transfer.frame.minY, music.frame.maxY)
+        let options = app.buttons["Setup Options"]
+        XCTAssertTrue(options.exists)
+        XCTAssertGreaterThanOrEqual(options.frame.minY, music.frame.maxY)
         attach(app, name: "Subsonic-first-launch")
         music.tap()
         XCTAssertTrue(app.textFields["subsonic-address"].waitForExistence(timeout: 5))
@@ -207,7 +207,7 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
     func testEveryOnboardingStageOnThisDevice() throws {
         var pageActionSize: CGSize?
         let actions = [
-            "welcome": ["Set Up from Another Device"],
+            "welcome": ["Setup Options"],
             "discovery": ["Connect"],
             "quick": ["Use Password"],
             "password": ["Sign In", "Use Quick Connect"],

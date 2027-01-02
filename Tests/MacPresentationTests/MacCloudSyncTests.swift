@@ -41,7 +41,7 @@ final class MacCloudSyncTests: XCTestCase {
         let session = try makeSession()
         let (window, host) = profileChooserWindow(session)
         defer { session.setupInvitations.cancel(); window.close() }
-        let label = "Set up from another device"
+        let label = "Setup Options"
         _ = try await renderedPoint(label, in: host, capture: "Setup-compact")
         window.setContentSize(MacRootView.defaultWindowSize)
         let jellyfin = try await renderedPoint("Jellyfin", in: host)
@@ -49,6 +49,9 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertGreaterThan(jellyfin.y, plex.y)
         let action = try await renderedPoint(label, in: host, capture: "Setup-default")
         try click(window, at: action)
+        XCTAssertNil(session.setupInvitations.active)
+        let receive = try await renderedPoint("Receive Setup", in: host, capture: "Setup-options")
+        try click(window, at: receive)
         try await waitForSheet(window, open: true)
         let pairing = try XCTUnwrap(session.setupInvitations.active)
         guard case .receive(nil) = pairing.mode else { return XCTFail("Expected full setup import") }

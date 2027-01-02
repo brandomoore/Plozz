@@ -1620,7 +1620,7 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertTrue(app.buttons["English"].waitForExistence(timeout: 3), app.debugDescription)
             app.buttons["English"].tap()
             XCTAssertTrue(categoryButton("Language").isHittable)
-            for title in ["Profiles", "Parental PIN", "iCloud Sync", "Metadata Providers"] {
+            for title in ["Profiles", "Parental PIN", "Sync & Transfer", "Metadata Providers"] {
                 let row = button(title)
                 reveal(row, settingsMenu: true)
                 XCTAssertTrue(row.isHittable)
@@ -2082,7 +2082,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testSyncBreakdownAndReviewPreview() {
-        openSettingsPage("iCloud Sync", verifyTitleLayout: false, arguments: ["--sync-breakdown-fixture"])
+        openSettingsPage("Sync & Transfer", verifyTitleLayout: false, arguments: ["--sync-breakdown-fixture"])
         let troubleshooting = button("Troubleshooting")
         reveal(troubleshooting)
         troubleshooting.tap()
@@ -2107,7 +2107,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testSyncTroubleshootingIsPublicWithSyncOffAndBothCancellationsAreSafe() {
-        openSettingsPage("iCloud Sync", verifyTitleLayout: false)
+        openSettingsPage("Sync & Transfer", verifyTitleLayout: false)
         XCTAssertFalse(app.buttons["Turn Off Developer Mode"].exists)
         let troubleshooting = button("Troubleshooting")
         reveal(troubleshooting)

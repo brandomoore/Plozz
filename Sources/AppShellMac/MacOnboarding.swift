@@ -762,6 +762,7 @@ struct MacFirstRun: View {
     @State private var paused = false
     @State private var creatingPIN = false
     @State private var connectingSeer = false
+    @State private var showingOptions = false
 
     private func move(_ step: ProfileSetupCheckpoint?) {
         do { try session.moveSetup(viewer, to: step) }
@@ -775,6 +776,8 @@ struct MacFirstRun: View {
                 case .details:
                     MacProfileEditor(profile: profile, onboarding: true) { move(.source) }
                         .id(profile.id)
+                case .source where showingOptions && session.canManageSync:
+                    MacSetupOptions(session: session) { showingOptions = false }
                 case .source:
                     MacWelcomeHeader(compact: compact)
                     MacPendingServers(session: session)
@@ -795,11 +798,10 @@ struct MacFirstRun: View {
                             Button("Continue") { move(.libraries) }.macProviderPrimary()
                         } else {
                             if session.canManageSync, session.cloud.setup != nil {
-                                Button("Set up from another device", systemImage: "qrcode") {
-                                    session.setupInvitations.present(.receive(nil), in: session, fromSettings: false)
+                                Button("Setup Options", systemImage: "slider.horizontal.3") {
+                                    showingOptions = true
                                 }
                                 .macProviderPrimary(defaultAction: false)
-                                .disabled(!session.canPresentDeviceSetup || session.setupInvitations.hasInvitation)
                             }
                             Button("Not Now") { move(.theme) }.buttonStyle(.borderless)
                         }

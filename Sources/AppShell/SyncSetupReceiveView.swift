@@ -13,10 +13,12 @@ struct SyncSetupReceiveView: View {
     @State private var model: SyncSetupPairingModel
     @State private var didApply = false
     @State private var applyError: String?
+    @State private var selectionGeneration: Int
 
     init(appState: AppState, onClose: @escaping () -> Void) {
         self.appState = appState
         self.onClose = onClose
+        _selectionGeneration = State(initialValue: appState.profilesModel.selectionGeneration)
         _model = State(initialValue: SyncSetupPairingModel(service: appState.syncSetup))
     }
 
@@ -41,7 +43,7 @@ struct SyncSetupReceiveView: View {
             case .idle:
                 ProgressView()
             case .waitingForPeer(let code, let invite):
-                OnboardingHeader(Text("Set up from another device"))
+                OnboardingHeader(Text("Receive Setup"))
                 HStack(alignment: .center, spacing: 60) {
                     VStack(spacing: 12) {
                         QRCodeView(invite.encoded())
@@ -56,7 +58,7 @@ struct SyncSetupReceiveView: View {
                         Text("on another device").font(.callout).foregroundStyle(palette.secondaryText)
                     }
                 }
-                Text("On your other device, open Settings > iCloud Sync > Set Up Another Device.")
+                Text("On your other device, open Settings > Sync & Transfer > Send Setup.")
                     .font(.callout).foregroundStyle(palette.secondaryText)
                     .multilineTextAlignment(.center).frame(maxWidth: 900)
             case .applying:
@@ -116,6 +118,13 @@ struct SyncSetupReceiveView: View {
             actionTitle: pendingIDs.isEmpty ? "Start Watching" : "Continue",
             onAction: {
                 guard !didApply else { return }
+                guard appState.profilesModel.selectionGeneration == selectionGeneration,
+                      !appState.profilesModel.activeProfile.isKids,
+                      !appState.profileFlow.managementRequiresParentalPIN,
+                      appState.isActiveProfileAuthorized || !appState.canEnterApp else {
+                    applyError = "Setup access changed. Close setup and try again."
+                    return
+                }
                 didApply = true
                 let outcome = appState.applyReceivedSetup(received)
                 model.recordApplication(outcome)

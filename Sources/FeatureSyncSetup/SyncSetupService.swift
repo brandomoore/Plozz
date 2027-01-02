@@ -42,6 +42,8 @@ public final class SyncSetupService {
 
     public private(set) var isEnabled: Bool
     public private(set) var needsOnboardingChoice: Bool
+    public var preferredSyncEnabled: Bool { needsOnboardingChoice || isEnabled }
+    public var canDiscoverSetup: Bool { needsOnboardingChoice && flag.needsOnboardingChoice && !isConfigured() }
     #if canImport(OSLog)
     private static let logger = Logger(subsystem: "com.plozz.app", category: "sync")
     #endif
@@ -68,11 +70,32 @@ public final class SyncSetupService {
         self.needsOnboardingChoice = flag.needsOnboardingChoice
     }
 
-    // MARK: Opt-in
+    public func setFirstRunPreference(_ enabled: Bool) {
+        guard !isEnabled else { return }
+        if enabled { flag.deferActivationUntilSetupCompletes() }
+        else { flag.isEnabled = false }
+        needsOnboardingChoice = flag.needsOnboardingChoice
+    }
+
+    @discardableResult
+    public func finishFirstSetup() -> Bool {
+        guard needsOnboardingChoice, flag.needsOnboardingChoice else { return false }
+        setEnabled(true)
+        return true
+    }
+
+    public func beginInitialRestore() -> Bool {
+        guard canDiscoverSetup else { return false }
+        flag.isInitialRestorationPending = true
+        flag.isEnabled = true
+        isEnabled = true
+        needsOnboardingChoice = false
+        return true
+    }
 
     public func setEnabled(_ on: Bool) {
         let wasEnabled = isEnabled
-        var f = flag; f.isEnabled = on
+        flag.isEnabled = on
         isEnabled = on
         needsOnboardingChoice = false
         if on { publishPresence() } else if wasEnabled { beaconStore.clear() }
@@ -139,6 +162,7 @@ public final class SyncSetupService {
         requestedAccountID: String? = nil,
         requestedServerName: String? = nil
     ) {
+        guard flag.allowsAutomaticSync else { return }
         rendezvousStore.publish(SyncPairingRendezvous(
             serviceName: pairing.invite.serviceName,
             publicKeyData: pairing.identity.publicKeyData,
@@ -151,6 +175,7 @@ public final class SyncSetupService {
     }
 
     public func withdrawRendezvous() {
+        guard flag.allowsAutomaticSync else { return }
         rendezvousStore.withdraw(deviceID: deviceID())
     }
 

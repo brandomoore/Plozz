@@ -8,7 +8,7 @@ import XCTest
 
 @MainActor
 final class ICloudOnboardingHostedTests: XCTestCase {
-    func testChoicesRenderInBothThemesAndPrimaryReceivesTVFocus() async throws {
+    func testSetupOptionsRenderInBothThemesAndSyncReceivesTVFocus() async throws {
         #if os(tvOS)
         let sizes: [(CGFloat, CGFloat, DynamicTypeSize)] = [(1920, 1080, .large)]
         #else
@@ -48,7 +48,9 @@ final class ICloudOnboardingHostedTests: XCTestCase {
                         onSetUpManually: { choices.append(false) }
                     )
                 } else {
-                    ICloudOnboardingView { choices.append($0) }
+                    SetupOptionsView(syncEnabled: Binding(get: { true }, set: { choices.append($0) })) {
+                        XCTFail("Rendering must not start a transfer")
+                    }
                 }
             }
                 .environment(\.themePalette, scheme == .dark ? .dark : .light)
@@ -63,7 +65,7 @@ final class ICloudOnboardingHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let expectedFocus: String? = switch restorationPhase {
-        case nil: "Enable iCloud Sync"
+        case nil: "iCloud Sync"
         case .unavailable: "Retry"
         case .slow: "Set up manually"
         default: nil
@@ -113,7 +115,7 @@ final class ICloudOnboardingHostedTests: XCTestCase {
             labels = switch restorationPhase {
             case .unavailable: ["Couldn't restore your setup", "Retry", "Set up manually", "iCloud Sync stays on"]
             case .slow: ["Restoring setup from iCloud", "Taking longer than expected", "Set up manually", "iCloud Sync stays on"]
-            case .restoring: ["Restoring setup from iCloud"]
+            case .restoring: ["Welcome back"]
             case .stopping: ["Preparing manual setup"]
             case .hidden, .checking: []
             }
@@ -127,7 +129,7 @@ final class ICloudOnboardingHostedTests: XCTestCase {
             }
             if restorationPhase == .restoring || restorationPhase == .slow {
                 let expectedActivity = switch restorationActivity {
-                case .checkingICloud: "Checking iCloud"
+                case .checkingICloud: restorationPhase == .restoring ? "Restoring setup from iCloud" : "Checking iCloud"
                 case .profilesAndSettings: "Restoring profiles and settings"
                 case .servers: "Restoring servers"
                 case .liveTVSources: "Restoring Live TV sources"
@@ -138,7 +140,7 @@ final class ICloudOnboardingHostedTests: XCTestCase {
                 XCTAssertFalse(text.contains("Restoring Live TV sources"), "Inactive screens must not announce work")
             }
         } else {
-            labels = ["iCloud Sync", "Enable iCloud Sync", "Not now", "Settings"]
+            labels = ["Setup Options", "iCloud Sync", "Receive Setup"]
         }
         for label in labels {
             XCTAssertTrue(text.contains(label), "Missing \(label): \(text)")
@@ -147,7 +149,7 @@ final class ICloudOnboardingHostedTests: XCTestCase {
         #if os(tvOS)
         guard let expectedFocus else { return }
         let button = try XCTUnwrap(observations.first {
-            $0.topCandidates(1).first?.string == expectedFocus
+            $0.topCandidates(1).first?.string.contains(expectedFocus) == true
         })
         func frame(_ observation: VNRecognizedTextObservation) -> CGRect {
             CGRect(x: observation.boundingBox.minX * window.bounds.width,
@@ -170,7 +172,7 @@ final class ICloudOnboardingHostedTests: XCTestCase {
         XCTAssertTrue(nativeFrame.intersects(frame(button)), "\(expectedFocus) must receive initial focus.")
         for observation in observations {
             guard let label = observation.topCandidates(1).first?.string,
-                  ["Retry", "Set up manually", "Enable iCloud Sync", "Not now"].contains(label),
+                  ["Retry", "Set up manually", "iCloud Sync", "Receive Setup"].contains(label),
                   label != expectedFocus else { continue }
             XCTAssertFalse(nativeFrame.intersects(frame(observation)), "\(label) must not receive initial focus.")
         }

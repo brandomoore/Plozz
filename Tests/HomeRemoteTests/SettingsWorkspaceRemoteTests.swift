@@ -1343,11 +1343,11 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(section("syncSetup", in: app), in: app)
         XCUIRemote.shared.press(.select)
         for attempt in 1...2 {
-            let setup = app.buttons.containing(.staticText, identifier: "Set Up Another Device").firstMatch
+            let setup = app.buttons["Send Setup"]
             XCTAssertTrue(setup.waitForExistence(timeout: 5), app.debugDescription)
             try focus(setup, in: app)
             XCUIRemote.shared.press(.select)
-            let heading = app.staticTexts["Set up another device"]
+            let heading = app.staticTexts["Nearby devices"]
             XCTAssertTrue(heading.waitForExistence(timeout: 5), app.debugDescription)
             let disappeared = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in !heading.exists }, object: nil
@@ -3777,20 +3777,13 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if !syncEnabled { app.launchArguments += ["-com.plozz.syncSetup.enabled", "NO"] }
         app.launch()
-        let declineDiagnostics = app.buttons["diagnostics-consent-decline"]
-        if declineDiagnostics.waitForExistence(timeout: 2) {
+        let declineDiagnostics = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR (identifier == %@ AND label == %@)",
+            "diagnostics-consent-decline", "diagnostics-consent-card", "No Thanks"
+        )).firstMatch
+        if declineDiagnostics.waitForExistence(timeout: 5) {
             try focus(declineDiagnostics, in: app)
             XCUIRemote.shared.press(.select)
-        }
-        let skipSync = app.buttons["icloud-onboarding-decline"]
-        if skipSync.exists {
-            try focus(skipSync, in: app)
-            XCUIRemote.shared.press(.select)
-            // First-run setup opens the primary profile without presenting the roster.
-            if profile != "Alex" {
-                XCTAssertTrue(skipSync.waitForNonExistence(timeout: 5))
-                app.launch()
-            }
         }
         if app.buttons["Looks good"].waitForExistence(timeout: 2) {
             try focus(app.buttons["Looks good"], in: app)

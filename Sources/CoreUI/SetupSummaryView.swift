@@ -109,7 +109,7 @@ public struct SetupSummaryView<Profiles: View>: View {
                     SetupSectionCard("Profiles", count: profileCount) { profiles }
                 }
                 if !pendingIDs.isEmpty {
-                    Text("Finish signing in to the remaining servers in Settings > iCloud Sync.")
+                    Text("Finish signing in to the remaining servers in Settings > Sync & Transfer.")
                         .font(.callout).plozzForeground(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)

@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import FeatureSettings
 import SwiftUI
 
 @MainActor
@@ -9,6 +10,7 @@ struct PlozziOSOnboardingView: View {
     let appModel: PlozziOSAppModel
     @State private var addProvider: OnboardingProvider?
     @State private var showReceive = false
+    @State private var showOptions = false
     @State private var showAddShare = false
 
     var body: some View {
@@ -20,7 +22,7 @@ struct PlozziOSOnboardingView: View {
                         Spacer(minLength: geo.size.height * (AppReleaseChannel.current.isBeta ? 0.02 : 0.08))
                         header
                         providerList
-                        receiveButton
+                        optionsButton
                         Spacer(minLength: 32)
                     }
                     .frame(maxWidth: 640)
@@ -33,8 +35,21 @@ struct PlozziOSOnboardingView: View {
         .plozzFullScreenCover(item: $addProvider) { wrapped in
             AddServerView(appModel: appModel, initialProvider: wrapped.kind)
         }
-        .plozzFullScreenCover(isPresented: $showReceive) {
-            PlozziOSSyncSetupReceiveView(appModel: appModel) { showReceive = false }
+        .plozzSheet(isPresented: $showOptions) {
+            NavigationStack {
+                SetupOptionsView(syncEnabled: Binding(
+                    get: { appModel.syncSetup.preferredSyncEnabled },
+                    set: appModel.setFirstRunSyncEnabled
+                )) { showReceive = true }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showOptions = false }
+                    }
+                }
+                .plozzFullScreenCover(isPresented: $showReceive) {
+                    PlozziOSSyncSetupReceiveView(appModel: appModel) { showReceive = false }
+                }
+            }
         }
         .plozzFullScreenCover(isPresented: $showAddShare) {
             PlozziOSUnifiedAddShareView(appModel: appModel)
@@ -61,11 +76,11 @@ struct PlozziOSOnboardingView: View {
         }
     }
 
-    private var receiveButton: some View {
+    private var optionsButton: some View {
         Button {
-            showReceive = true
+            showOptions = true
         } label: {
-            Label("Set Up from Another Device", systemImage: "qrcode")
+            Label("Setup Options", systemImage: "slider.horizontal.3")
                 .plozzPageActionLabel()
         }
         .plozzPageActionButton(role: .secondary)

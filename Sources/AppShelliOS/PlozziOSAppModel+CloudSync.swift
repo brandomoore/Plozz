@@ -294,6 +294,11 @@ extension PlozziOSAppModel {
     // MARK: Lifecycle + change observation
 
     func startCloudSyncIfEnabled() {
+        if !Self.isRunningUnitTests, !isOfflineMode {
+            initialSetupRestoration.prepareFirstSetup(syncSetup, profiles: profiles) { [weak self] in
+                self?.restoreInitialICloudSetup()
+            }
+        }
         if initialSetupRestoration.needsRestoration, !Self.isRunningUnitTests {
             restoreInitialICloudSetup()
             return
@@ -347,12 +352,11 @@ extension PlozziOSAppModel {
         }
     }
 
-    func completeICloudOnboarding(_ enabled: Bool) {
-        guard syncSetup.needsOnboardingChoice else { return }
-        if enabled {
-            setSyncSetupEnabled(true)
+    func setFirstRunSyncEnabled(_ enabled: Bool) {
+        if !syncSetup.isEnabled && !profiles.firstRunProfileSetupComplete {
+            syncSetup.setFirstRunPreference(enabled)
         } else {
-            syncSetup.setEnabled(false)
+            setSyncSetupEnabled(enabled)
         }
     }
 
@@ -396,6 +400,10 @@ extension PlozziOSAppModel {
     }
 
     func continueManualICloudSetupIfReady() {
+        if !isOfflineMode, isActiveProfileAuthorized, profiles.firstRunProfileSetupComplete,
+           initialSetupRestoration.phase == .hidden, syncSetup.finishFirstSetup() {
+            startCloudSyncIfEnabled()
+        }
         guard !isOfflineMode, isActiveProfileAuthorized, !profiles.activeProfile.needsSetup,
               initialSetupRestoration.isManualSetupPending,
               initialSetupRestoration.phase == .hidden else { return }

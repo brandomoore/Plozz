@@ -8,6 +8,36 @@ import TraktService
 // Keep one active CKSyncEngine per private database, not one per zone, even though each zone has
 // its own ledger.
 public actor CloudConfigSyncService {
+    // Starting CKSyncEngine also stages local changes and zone creation.
+    public static func hasExistingSetup() async throws -> Bool {
+        let installation = AppInstallation.current
+        let identifier = installation.cloudContainerIdentifier
+        guard CloudTraktRefreshTransport.isAvailable(containerIdentifier: identifier),
+              !OfflineMode.shared.isEnabled else { return false }
+        let container = CKContainer(identifier: identifier)
+        guard try await container.accountStatus() == .available else { return false }
+        let account = try await container.userRecordID()
+        let schema = CloudSyncSchemaDescriptor.configV3.scoped(to: installation)
+        var token: CKServerChangeToken?
+        do {
+            repeat {
+                try Task.checkCancellation()
+                let page = try await container.privateCloudDatabase.recordZoneChanges(
+                    inZoneWith: schema.zoneID, since: token, desiredKeys: []
+                )
+                for (id, result) in page.modificationResultsByID {
+                    guard let key = SyncRecordKey.parse(id.recordName),
+                          key.kind == .profile || key.kind == .descriptor,
+                          schema.matches(try result.get().record) else { continue }
+                    return try await container.userRecordID() == account
+                }
+                token = page.changeToken
+                if !page.moreComing { return false }
+            } while true
+        } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
+            return false
+        }
+    }
 
     struct InitialSetupFetchProgress {
         private var activeZones: [(CKRecordZone.ID, InitialSetupRestorationActivity)] = []

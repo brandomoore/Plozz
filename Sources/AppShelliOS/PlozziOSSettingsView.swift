@@ -571,7 +571,7 @@ private struct PlozziOSSettingsSplitView: View {
                             )
                             settingsRow(
                                 .syncSetup,
-                                title: "iCloud Sync",
+                                title: "Sync & Transfer",
                                 systemImage: "icloud"
                             )
                             settingsRow(
@@ -1109,7 +1109,7 @@ private struct PlozziOSSettingsCompactMenu: View {
                         SettingsPageLink {
                             PlozziOSSyncSetupSettingsView(appModel: appModel)
                         } label: {
-                            Label("iCloud Sync", systemImage: "icloud")
+                            Label("Sync & Transfer", systemImage: "icloud")
                         }
                         .settingsActionRow()
                         Button {

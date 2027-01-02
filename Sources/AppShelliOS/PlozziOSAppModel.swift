@@ -491,7 +491,8 @@ final class PlozziOSAppModel {
         reloadAccountsAndCrashContext()
         identityIndex.warmIdentityIndex()
         selectProfile(profiles.activeProfileID)
-        setSyncSetupEnabled(true)
+        if syncSetup.finishFirstSetup() { startCloudSyncIfEnabled() }
+        else { scheduleCloudPublish() }
         refreshPendingSyncedServers()
         PlozzLog.auth.info("Sync setup applied: added \(added)/\(expected) account(s), \(incomingProfiles.count) profile(s), \(failedAccountIDs.count) failed")
         return outcome

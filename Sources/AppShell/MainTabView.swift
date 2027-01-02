@@ -347,6 +347,7 @@ struct MainTabView: View {
     var identityRevision: @Sendable () -> Int = { 0 }
     let onWarmIdentityIndex: () -> Void
     var onSetUpAnotherDevice: (() -> Void)?
+    var onReceiveSetup: (() -> Void)?
 
     var syncEnabled: Bool = false
     var onSetSyncEnabled: ((Bool) -> Void)?
@@ -990,6 +991,7 @@ struct MainTabView: View {
                 onProfileUnlocked: onProfileUnlocked,
                 onSetSeerrUser: onSetSeerrUser,
                 onSetUpAnotherDevice: onSetUpAnotherDevice,
+                onReceiveSetup: onReceiveSetup,
                 syncEnabled: syncEnabled,
                 onSetSyncEnabled: onSetSyncEnabled,
                 syncStatusSummary: syncStatusSummary,

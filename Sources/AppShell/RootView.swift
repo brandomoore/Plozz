@@ -555,7 +555,7 @@ public struct RootView: View {
                let descriptor = appState.accountsProviders.scopedSetupDescriptors([raw]).first {
                 VStack(spacing: 24) {
                     Text("New server from your other device").font(.title2.bold())
-                    Text("“\(descriptor.serverName)” is set up on another device. Sign in to watch it here — your login stays private to each device. You can also find it later under Settings ▸ iCloud Sync.")
+                    Text("“\(descriptor.serverName)” is set up on another device. Sign in to watch it here — your login stays private to each device. You can also find it later under Settings ▸ Sync & Transfer.")
                         .multilineTextAlignment(.center)
                     HStack(spacing: 24) {
                         Button("Set Up") {
@@ -619,8 +619,7 @@ public struct RootView: View {
 
     public var body: some View {
         Group {
-            if needsDiagnosticConsent || appState.syncSetup.needsOnboardingChoice
-                || appState.initialSetupRestoration.phase != .hidden {
+            if needsDiagnosticConsent || appState.initialSetupRestoration.phase != .hidden {
                 Group {
                     if !startupLogoIntroCompleted {
                         launchView
@@ -629,8 +628,9 @@ public struct RootView: View {
                         CrashReportingConsentView(changed: appState.crashReportingModel.diagnosticsHaveChanged) { enabled in
                             appState.crashReportingModel.isEnabled = enabled
                         }
-                    } else if appState.syncSetup.needsOnboardingChoice {
-                        ICloudOnboardingView(onChoice: appState.completeICloudOnboarding)
+                    } else if appState.initialSetupRestoration.phase == .checking {
+                        launchView
+                            .background { AppBackground(palette: resolvedPalette) }
                     } else {
                         ICloudRestorationView(
                             phase: appState.initialSetupRestoration.phase,
@@ -699,8 +699,7 @@ public struct RootView: View {
             if ready { appState.continueManualICloudSetupIfReady() }
         }
         .onOpenURL { url in
-            if needsDiagnosticConsent || appState.syncSetup.needsOnboardingChoice
-                || appState.initialSetupRestoration.phase != .hidden || showsStartupLogo {
+            if needsDiagnosticConsent || appState.initialSetupRestoration.phase != .hidden || showsStartupLogo {
                 deferredStartupURL = url
             } else {
                 appState.handle(url: url)
@@ -908,6 +907,7 @@ public struct RootView: View {
                         identityRevision: appState.identityIndex.identityRevisionProvider,
                         onWarmIdentityIndex: { appState.identityIndex.warmIdentityIndex() },
                         onSetUpAnotherDevice: { showSyncSend = true },
+                        onReceiveSetup: { showSyncReceiveFromSettings = true },
                         syncEnabled: appState.syncSetup.isEnabled,
                         onSetSyncEnabled: { appState.setSyncSetupEnabled($0) },
                         syncStatusSummary: SyncStatusProvider(inventory: {
@@ -1589,6 +1589,10 @@ private struct OnboardingPageContent: View {
 
                 },
                 onCancel: cancel,
+                setupSync: Binding(
+                    get: { appState.syncSetup.preferredSyncEnabled },
+                    set: appState.setFirstRunSyncEnabled
+                ),
                 onSetUpFromAnotherDevice: onSetUpFromAnotherDevice,
                 onSkipSource: appState.canSkipFirstProfileSource(generation: generation)
                     ? { if permitsSetup() { appState.skipFirstProfileSource(generation: generation) } } : nil,

@@ -151,7 +151,7 @@ struct PlozziOSSyncSetupReceiveView: View {
                         .foregroundStyle(palette.secondaryText)
                     ConnectionCodeView(SyncPairingCode.grouped(code), size: 32)
                 }
-                Text("You can also scan this from the other device’s iCloud Sync settings.")
+                Text("On your other device, open Settings > Sync & Transfer > Send Setup.")
                     .font(.footnote).foregroundStyle(palette.secondaryText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

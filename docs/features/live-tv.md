@@ -22,6 +22,11 @@ Use channels from Plex, Jellyfin or Emby, or add **IPTV** during setup
 or in **Settings → Sources → Add Source** for an M3U playlist or Xtream
 account. XMLTV supplies guide listings, not playable channels.
 
+With [iCloud Sync](sync-and-recovery.md) on, eligible sources and channel
+preferences follow the same profile across device types. A server may
+still need sign-in. Syncing automatically generated schedules is a separate
+device preference in **Settings → Sync & Transfer**.
+
 ### Plozz Channels
 
 On Apple TV, iPhone and iPad, open **Settings → Live TV → Plozz channels**.

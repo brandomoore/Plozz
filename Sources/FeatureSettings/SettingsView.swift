@@ -102,6 +102,7 @@ public struct SettingsView: View {
     private let onResetToFirstRun: () -> Void
     private let onReviewSyncErasure: (() -> Void)?
     private let onSetUpAnotherDevice: (() -> Void)?
+    private let onReceiveSetup: (() -> Void)?
     private let syncEnabled: Bool
     @Environment(ProfilesModel.self) private var profilesModel: ProfilesModel?
 
@@ -201,6 +202,7 @@ public struct SettingsView: View {
         onProfileUnlocked: @escaping (String) -> Void = { _ in },
         onSetSeerrUser: @escaping (String, SeerUser?) -> Void = { _, _ in },
         onSetUpAnotherDevice: (() -> Void)? = nil,
+        onReceiveSetup: (() -> Void)? = nil,
         syncEnabled: Bool = false,
         onSetSyncEnabled: ((Bool) -> Void)? = nil,
         syncStatusSummary: SyncStatusProvider? = nil,
@@ -279,6 +281,7 @@ public struct SettingsView: View {
         self.onProfileUnlocked = onProfileUnlocked
         self.onSetSeerrUser = onSetSeerrUser
         self.onSetUpAnotherDevice = onSetUpAnotherDevice
+        self.onReceiveSetup = onReceiveSetup
         self.syncEnabled = syncEnabled
         self.onSetSyncEnabled = onSetSyncEnabled
         self.syncStatusSummary = syncStatusSummary
@@ -549,8 +552,8 @@ public struct SettingsView: View {
                        value: hasParentalPIN ? Text(ProfileLockCopy.on) : Text(ProfileLockCopy.off),
                        route: .parentalPIN)
 
-                if onSetSyncEnabled != nil || onSetUpAnotherDevice != nil {
-                    sectionRow("iCloud Sync", icon: "icloud",
+                if onSetSyncEnabled != nil || onSetUpAnotherDevice != nil || onReceiveSetup != nil {
+                    sectionRow("Sync & Transfer", icon: "icloud",
                            value: onSetSyncEnabled == nil ? nil : (syncEnabled ? Text("On") : Text("Off")),
                            route: .syncSetup)
                 }
@@ -1101,13 +1104,13 @@ public struct SettingsView: View {
     private var syncSetupDetail: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 48) {
-                SettingsPageHeader("iCloud Sync")
+                SettingsPageHeader("Sync & Transfer")
                 if let onSetSyncEnabled {
                     SettingsPanel(
-                        title: "iCloud Sync",
+                        title: "iCloud",
                         footer: "Keep profiles, settings, watchlist, and supported sign-ins in sync across your devices."
                     ) {
-                        Toggle("Sync With iCloud", isOn: Binding(
+                        Toggle("iCloud Sync", isOn: Binding(
                             get: { syncEnabled }, set: { onSetSyncEnabled($0) }
                         ))
                         .toggleStyle(SettingsSwitchToggleStyle())
@@ -1140,10 +1143,16 @@ public struct SettingsView: View {
                     }
                 }
 
-                if let onSetUpAnotherDevice {
-                    SettingsPanel(contentPadding: .settingsPanelRowContent) {
-                        setUpAnotherDeviceRow(onSetUpAnotherDevice)
-                            .settingsWorkspaceEntry(onSetSyncEnabled == nil)
+                if onSetUpAnotherDevice != nil || onReceiveSetup != nil {
+                    SettingsSectionGroup("One-Time Transfer") {
+                        if let onSetUpAnotherDevice {
+                            transferRow("Send Setup", icon: "square.and.arrow.up", action: onSetUpAnotherDevice)
+                                .settingsWorkspaceEntry(onSetSyncEnabled == nil)
+                        }
+                        if let onReceiveSetup {
+                            transferRow("Receive Setup", icon: "square.and.arrow.down", action: onReceiveSetup)
+                                .settingsWorkspaceEntry(onSetSyncEnabled == nil && onSetUpAnotherDevice == nil)
+                        }
                     }
                 }
                 if !pendingSyncedServers.isEmpty {
@@ -1203,28 +1212,15 @@ public struct SettingsView: View {
         .tvOSFocusSection()
     }
 
-    private func setUpAnotherDeviceRow(_ action: @escaping () -> Void) -> some View {
+    private func transferRow(_ title: LocalizedStringResource, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 16) {
-                rowIcon("qrcode")
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Set Up Another Device")
-                        .font(.callout.weight(.medium))
-                    Text("Connect an iPhone or iPad.")
-                        .font(.footnote)
-                        .settingsRowSecondary()
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
+            SettingsRowLabel(icon: icon, title: title, trailing: {
                 Image(systemName: "chevron.forward")
                     .font(.caption.weight(.semibold))
                     .settingsRowSecondary()
-            }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 12)
-            .contentShape(Rectangle())
+            })
         }
-        .buttonStyle(SettingsFocusButtonStyle())
+        .settingsActionRow()
     }
 
     // MARK: - Helpers

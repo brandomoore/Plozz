@@ -64,7 +64,7 @@ extension MacSession {
     var canPresentStartupSheet: Bool {
         !busy && player == nil && musicPanel == nil
             && !choosingServer && !importing && !switchingProfile && failure == nil
-            && !cloud.needsChoice && (cloud.service == nil || cloud.restoration.phase == .hidden)
+            && (cloud.service == nil || cloud.restoration.phase == .hidden)
             && !cloud.status.isRecovering && !cloud.starting && !cloud.syncingManually
             && cloud.credentials?.publicationPermission == nil
     }

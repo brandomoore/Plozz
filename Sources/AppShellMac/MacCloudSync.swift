@@ -76,7 +76,7 @@ final class MacCloudSync {
         guard self.store !== store || (available && service == nil) else { return }
         let model = try ProfilesModel(preparingForLaunch: profiles)
         try model.refreshPersistedHousehold()
-        if needsChoice, try model.firstRunProfileSetupComplete || !store.confirmedSyncAccounts().isEmpty {
+        if needsChoice, model.firstRunProfileSetupComplete {
             flag.isEnabled = false
             needsChoice = false
         }
@@ -175,7 +175,16 @@ final class MacCloudSync {
         }
         observeMedia()
         observeAccount()
-        if enabled { start() }
+        if needsChoice, let setup {
+            restoration.prepareFirstSetup(setup, profiles: model) { [weak self] in
+                guard let self else { return }
+                needsChoice = false
+                enabled = true
+                start()
+            }
+        } else if enabled {
+            start()
+        }
     }
 
     private func observeAccount() {
@@ -467,6 +476,11 @@ final class MacCloudSync {
     func setEnabled(_ on: Bool) {
         guard let session, session.canManageSync, available,
               !status.isRecovering, !starting, !syncingManually, on != enabled || needsChoice else { return }
+        if !enabled, session.needsSetup, let setup, profiles?.firstRunProfileSetupComplete == false {
+            setup.setFirstRunPreference(on)
+            needsChoice = setup.needsOnboardingChoice
+            return
+        }
         if on && service == nil { problem = "iCloud sync is unavailable"; return }
         if !on, enabled {
             do { try TrackerTokenSyncBridge.preserveLocalSignInsBeforeDisablingSync() }
@@ -546,6 +560,12 @@ final class MacCloudSync {
     }
 
     func setupCompleted(profileID: String) {
+        if needsChoice, setup?.finishFirstSetup() == true {
+            needsChoice = false
+            enabled = true
+            start()
+            return
+        }
         guard restoration.isManualSetupPending else { return }
         restoration.completeManualSetup(for: profileID)
         if restoration.resumeAfterManualSetup(for: profileID) { start() }

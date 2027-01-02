@@ -60,7 +60,11 @@ public struct ICloudRestorationView: View {
                         OnboardingHeader(heading)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityFocused($headingFocused)
-                        if let visibleActivity {
+                        if phase == .restoring && (visibleActivity == nil || visibleActivity == .checkingICloud) {
+                            Text("Restoring setup from iCloud…")
+                                .multilineTextAlignment(.center)
+                                .accessibilityIdentifier("icloud-restoration-activity")
+                        } else if let visibleActivity {
                             Text(visibleActivity.restorationMessage)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -115,6 +119,7 @@ public struct ICloudRestorationView: View {
         switch phase {
         case .unavailable: Text("Couldn't restore your setup")
         case .stopping: Text("Preparing manual setup…")
+        case .restoring: Text("Welcome back")
         default: Text("Restoring setup from iCloud…")
         }
     }
@@ -161,60 +166,52 @@ private struct ICloudRestorationActions: View {
     }
 }
 
-public struct ICloudOnboardingView: View {
+public struct SetupOptionsView: View {
     @Environment(\.themePalette) private var palette
-    private let onChoice: (Bool) -> Void
+    @Binding private var syncEnabled: Bool
+    private let receive: () -> Void
+    @FocusState private var focused: Bool
 
-    public init(onChoice: @escaping (Bool) -> Void) {
-        self.onChoice = onChoice
+    public init(syncEnabled: Binding<Bool>, receive: @escaping () -> Void) {
+        _syncEnabled = syncEnabled
+        self.receive = receive
     }
 
     public var body: some View {
         GeometryReader { geometry in
             ScrollView {
-                VStack(spacing: 32) {
-                    Image(systemName: "icloud")
-                        .font(.largeTitle)
-                        .accessibilityHidden(true)
-                    OnboardingHeader(Text("iCloud Sync"))
+                VStack(alignment: .leading, spacing: 32) {
+                    Text("Setup Options")
+                        .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text("Keep profiles, settings, watchlist, and supported sign-ins in sync across your devices.")
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ICloudOnboardingChoices(onChoice: onChoice)
-                    Text("You can change this in Settings.")
-                        .font(.footnote)
-                        .plozzForeground(.secondary)
+                    SettingsSectionGroup {
+                        Toggle(isOn: $syncEnabled) {
+                            Label("iCloud Sync", systemImage: "icloud")
+                        }
+                        .focused($focused)
+                        .accessibilityIdentifier("setup-icloud-sync")
+                    } footer: {
+                        Text("Keep profiles and settings in sync across your devices.")
+                    }
+                    SettingsSectionGroup {
+                        Button(action: receive) {
+                            Label("Receive Setup", systemImage: "square.and.arrow.down")
+                        }
+                        .settingsActionRow()
+                    } footer: {
+                        Text("Copy a setup once from another device. No iCloud required.")
+                    }
                 }
-                .frame(maxWidth: 760)
-                .padding(32)
+                .frame(maxWidth: 960)
+                .padding()
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
         }
         .background { AppBackground(palette: palette) }
-        .accessibilityIdentifier("icloud-onboarding")
-    }
-}
-
-private struct ICloudOnboardingChoices: View {
-    let onChoice: (Bool) -> Void
-    @FocusState private var useCloudFocused: Bool
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Button("Enable iCloud Sync") { onChoice(true) }
-                .plozzActionButton()
-                .focused($useCloudFocused)
-                .accessibilityIdentifier("icloud-onboarding-enable")
-            Button("Not now") { onChoice(false) }
-                .plozzActionButton(role: .secondary)
-                .accessibilityIdentifier("icloud-onboarding-decline")
-        }
-        .controlSize(.large)
         #if os(tvOS)
         .focusSection()
-        .defaultFocus($useCloudFocused, true)
-        .onAppear { useCloudFocused = true }
+        .defaultFocus($focused, true)
+        .onAppear { focused = true }
         #endif
     }
 }

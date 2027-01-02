@@ -59,6 +59,9 @@ private struct LiveJellyfinOnboardingFixture: View {
         let suite = "LiveJellyfinOnboardingFixture"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
+        if ProcessInfo.processInfo.arguments.contains("--fresh-setup-options") {
+            UserDefaults.standard.set(true, forKey: "com.plozz.syncSetup.onboardingPending")
+        }
         _app = State(initialValue: AppState(
             accountStore: AccountStore(secureStore: InMemorySecureStore()),
             profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults))

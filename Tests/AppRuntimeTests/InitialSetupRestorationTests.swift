@@ -4,6 +4,45 @@ import CoreModels
 
 @MainActor
 final class InitialSetupRestorationTests: XCTestCase {
+    func testFirstLaunchOnlyRestoresWhenThereIsACloudSetup() async throws {
+        for exists in [false, true] {
+            let suite = "InitialSetupLookup.\(UUID())"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let flag = SyncSetupFeatureFlag(defaults: defaults)
+            flag.prepareForLaunch(hasExistingInstallation: false)
+            let model = InitialSetupRestoration(flag: flag)
+            var restored = false
+            model.checkForExistingSetup(lookup: { exists }) { restored = true }
+            XCTAssertEqual(model.phase, .checking)
+            XCTAssertFalse(flag.allowsAutomaticSync)
+            await model.waitForCompletion()
+            XCTAssertEqual(restored, exists)
+            XCTAssertEqual(model.phase, .hidden)
+            XCTAssertFalse(flag.allowsAutomaticSignInSync)
+            XCTAssertFalse(flag.isInitialRestorationPending)
+        }
+    }
+
+    func testOptOutWinsOverInFlightDiscoveryAndPreventsAnotherLookup() async throws {
+        let suite = "InitialSetupOptOut.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let flag = SyncSetupFeatureFlag(defaults: defaults)
+        flag.prepareForLaunch(hasExistingInstallation: false)
+        let model = InitialSetupRestoration(flag: flag)
+        let gate = RestorationGate()
+        model.checkForExistingSetup(lookup: { await gate.wait() }) { XCTFail("Restored after opt-out") }
+        await gate.waitUntilStarted()
+        flag.isEnabled = false
+        gate.finish(true)
+        await model.waitForCompletion()
+        model.checkForExistingSetup(lookup: { XCTFail("Unexpected lookup"); return false }) {}
+        await model.waitForCompletion()
+        XCTAssertEqual(model.phase, .hidden)
+        XCTAssertFalse(flag.allowsAutomaticSync)
+    }
+
     private func makeModel(now: @escaping () -> ContinuousClock.Instant = { .now }) -> InitialSetupRestoration {
         let suite = "InitialSetupRestorationTests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!

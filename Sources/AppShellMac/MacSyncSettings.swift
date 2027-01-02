@@ -56,28 +56,30 @@ struct MacSyncLifecycle: ViewModifier {
     }
 }
 
-struct MacCloudOnboarding: View {
-    let cloud: MacCloudSync
+struct MacSetupOptions: View {
+    let session: MacSession
+    let back: () -> Void
 
     var body: some View {
+        let cloud = session.cloud
         VStack(spacing: 18) {
-            Image(systemName: "icloud").font(.largeTitle).accessibilityHidden(true)
-            Text("iCloud Sync").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            Text("Keep profiles, settings, watchlist, and supported sign-ins in sync across your devices.")
-                .multilineTextAlignment(.center).frame(maxWidth: 400)
-            if let problem = cloud.problem { Text(problem) }
-            HStack {
-                Button("Not now") { cloud.setEnabled(false) }.keyboardShortcut(.cancelAction)
-                if cloud.service == nil {
-                    Button("Retry", action: cloud.retryAttachment)
-                } else {
-                    Button("Enable iCloud Sync") { cloud.setEnabled(true) }.macProviderPrimary()
-                }
+            Text("Setup Options").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            if cloud.available {
+                Toggle("iCloud Sync", isOn: Binding(get: { cloud.needsChoice || cloud.enabled }, set: cloud.setEnabled))
+                    .toggleStyle(.switch)
+                    .disabled(cloud.starting || cloud.status.isRecovering)
+                Text("Keep profiles and settings in sync across your devices.").foregroundStyle(.secondary)
+                if let problem = cloud.problem { Text(problem) }
+                if cloud.service == nil { Button("Retry", action: cloud.retryAttachment) }
+            }
+            Button("Receive Setup", systemImage: "square.and.arrow.down") {
+                session.setupInvitations.present(.receive(nil), in: session, fromSettings: false)
             }.macPageControl()
-            Text("You can change this in Settings.").foregroundStyle(.secondary)
+                .disabled(!session.canPresentDeviceSetup || session.setupInvitations.hasInvitation)
+            Text("Copy a setup once from another device. No iCloud required.").foregroundStyle(.secondary)
+            Button("Back", action: back).keyboardShortcut(.cancelAction).macPageControl()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { MacPageBackground() }
+        .multilineTextAlignment(.center)
     }
 }
 
@@ -87,6 +89,9 @@ struct MacCloudRestoration: View {
     var body: some View {
         let phase = cloud.restoration.phase
         VStack(spacing: 16) {
+            if phase == .restoring {
+                Text("Welcome back").font(.largeTitle.bold())
+            }
             if phase != .unavailable { ProgressView() }
             if phase == .unavailable { Text("Couldn't restore your setup").font(.title2.bold()) }
             else if phase == .stopping { Text("Preparing manual setup…") }
@@ -96,7 +101,9 @@ struct MacCloudRestoration: View {
                 case .servers: Text("Restoring servers…")
                 case .liveTVSources: Text("Restoring Live TV sources…")
                 case .signingInToServers: Text("Signing in to servers…")
-                default: Text("Checking iCloud…")
+                default:
+                    if phase == .restoring { Text("Restoring setup from iCloud…") }
+                    else { Text("Checking iCloud…") }
                 }
             }
             if phase == .slow || phase == .unavailable {
@@ -149,8 +156,8 @@ struct MacSyncSettings: View {
                 Text("Keep profiles, settings, watchlist, and supported sign-ins in sync across your devices.")
             }
             if cloud.setup != nil {
-                Section("Device Setup") {
-                    Button("Import Setup", systemImage: "qrcode") { session.setupInvitations.present(.receive(nil), in: session) }
+                Section("One-Time Transfer") {
+                    Button("Receive Setup", systemImage: "square.and.arrow.down") { session.setupInvitations.present(.receive(nil), in: session) }
                     Button("Open Setup Invitation…", systemImage: "qrcode.viewfinder") {
                         session.setupInvitations.present(.open, in: session)
                     }

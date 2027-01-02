@@ -2102,8 +2102,6 @@ public struct MacRootView: View {
         ZStack {
             if session.cloud.service != nil && session.cloud.restoration.phase != .hidden {
                 MacCloudRestoration(cloud: session.cloud)
-            } else if session.cloud.needsChoice && session.needsSetup && session.canManageSync {
-                MacCloudOnboarding(cloud: session.cloud)
             } else if let library = session.library {
                 Group {
                     if let viewer = session.viewer, session.needsSetup, let profile = session.roster.first(where: { $0.id == session.profileID }) {

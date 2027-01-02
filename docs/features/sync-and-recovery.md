@@ -6,6 +6,7 @@ your TV and phone but choose a different card size on each.
 
 ## Sub-features
 
+- `sync-first-run` Restore an existing setup automatically or start locally with iCloud Sync on by default. Opt out before connecting a source.
 - `sync-profiles` Keep profiles, selected sources, [Watchlist](watchlist.md) and personal settings like Home layout, theme and playback preferences in sync.
 - `sync-navigation` Sync [app navigation](navigation.md#app-navigation) within each device family: Apple TV, iPhone, iPad or Mac.
 - `sync-local` Keep a different display size or season picker for the same profile on different devices.
@@ -15,21 +16,39 @@ your TV and phone but choose a different card size on each.
 
 ## How to get to it (user POV)
 
-Turn on **Settings → iCloud Sync** on each device using the same iCloud
-account. For a one-time transfer, use **Set Up Another Device** on that
-page (**Device Setup** on Mac). On the receiving device, open the setup
-invitation and compare the codes before approving the transfer.
+On a fresh installation, Plozz checks for an existing setup in the current
+Apple Account before uploading anything. If found, it restores automatically.
+With no setup to restore, choose a source. To keep setup local, open
+**Setup Options** below the sources and turn off **iCloud Sync** first.
+Plozz remembers that choice on this device. Changing sync later is in
+**Settings → Sync & Transfer**. Permission to sync supported sign-ins is separate.
+
+For a one-time copy, even with different Apple Accounts, choose **Receive Setup**
+in **Setup Options** or **Settings → Sync & Transfer**. On the sending device
+open **Settings → Sync & Transfer → Send Setup**. Use the invitation or code
+and compare the codes before approving. The copy can include profiles and
+supported sign-ins. It doesn't link Apple Accounts or change either device's
+sync preference.
 
 If a library won’t open, check **Servers to Set Up** and the active
 profile’s sources. Pair Silo separately on each device. To compare sync
-data before recovery, open **iCloud Sync → Troubleshooting** as an adult
-on Apple TV, iPhone or iPad, or **iCloud Sync** on Mac.
+data before recovery, open **Sync & Transfer → Troubleshooting** as an adult
+on Apple TV, iPhone or iPad, or **Sync & Transfer** on Mac.
 
 ## Driving it with Plozz
 
-Preconditions: Use two physical devices already signed in to the same
-dedicated test Apple Account, with iCloud Sync on and builds using the
-same CloudKit environment. Select the same Plozz profile on both and
+Preconditions: Use two physical devices signed in to the same dedicated
+test Apple Account with builds using the same CloudKit environment. Use
+a clean test installation for first launch.
+
+On a clean install without cloud data, verify the source list opens without
+an iCloud prompt. On TV move down to **Setup Options**, turn sync off, go
+back and reopen it. Verify it stays off after setup and relaunch and
+**Receive Setup** still works. Contrast with leaving it on: complete setup,
+then open a new installation on the same Apple Account. Expect restoration
+without choosing a source or pairing devices; locked profiles still need a PIN.
+
+With iCloud Sync on, select the same Plozz profile on both devices and
 keep a second profile for comparison.
 
 Set different [display sizes](appearance.md) on the two devices. Change
@@ -40,6 +59,11 @@ second profile's color and both display sizes should stay unchanged.
 Restore the original color from the second device and check that it
 returns automatically on the first. Restore both display sizes.
 
+With an eligible [Live TV](live-tv.md) source on Apple TV, check that the
+same profile on iPad receives the source without manual transfer. Favorite
+a channel on iPad and check the TV guide updates. Check another profile
+doesn't inherit the favorite, then undo it and remove the test source.
+
 For navigation, use two devices of the same family and one of another.
 Move, rename and hide a shortcut. On Apple TV, also change the navigation
 style and leave Settings. Only the matching device and profile should
@@ -48,6 +72,9 @@ the custom name. Restore the original choices.
 
 ## Gotchas
 
+- The initial check reads cloud metadata; turning sync off in Setup Options
+  prevents publication, not that initial read. Offline or inconclusive checks
+  can lead to local setup. A failed restoration has retry and manual setup paths.
 - Without that device pair, leave iCloud delivery unverified. Don't sign
   a personal account into a simulator. [Profile transfer tests](../../Tests/CoreModelsTests/ProfileSettingsTransferTests.swift)
   check what transfers and what stays local without an iCloud sign-in.

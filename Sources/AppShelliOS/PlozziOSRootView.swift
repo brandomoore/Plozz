@@ -191,10 +191,8 @@ public struct PlozziOSRootView: View {
                 }
                 .environment(\.themePalette, resolvedPalette)
                 .environment(\.colorScheme, resolvedPalette.isLight ? .light : .dark)
-            } else if appModel.syncSetup.needsOnboardingChoice {
-                ICloudOnboardingView(onChoice: appModel.completeICloudOnboarding)
-                    .environment(\.themePalette, resolvedPalette)
-                    .environment(\.colorScheme, resolvedPalette.isLight ? .light : .dark)
+            } else if appModel.initialSetupRestoration.phase == .checking {
+                AppBackground(palette: resolvedPalette).overlay { ProgressView() }
             } else if appModel.initialSetupRestoration.phase != .hidden {
                 ICloudRestorationView(
                     phase: appModel.initialSetupRestoration.phase,
@@ -1014,7 +1012,7 @@ public struct PlozziOSRootView: View {
     }
 
     private func receivePairingURL(_ url: URL) {
-        guard !needsDiagnosticConsent, !appModel.syncSetup.needsOnboardingChoice,
+        guard !needsDiagnosticConsent,
               appModel.initialSetupRestoration.phase == .hidden else {
             deferredPairingURL = url
             return

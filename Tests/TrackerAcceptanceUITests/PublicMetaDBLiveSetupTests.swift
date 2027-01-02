@@ -20,7 +20,7 @@ final class PublicMetaDBLiveSetupTests: XCTestCase {
             add(state)
         }
 
-        if app.buttons["Set up from another device"].exists {
+        if app.buttons["Setup Options"].exists {
             try select(app.buttons["IPTV"], moving: .down)
             let address = app.textFields["Playlist URL"]
             XCTAssertTrue(address.waitForExistence(timeout: 5))
@@ -46,7 +46,7 @@ final class PublicMetaDBLiveSetupTests: XCTestCase {
             try select(app.buttons["Continue"], moving: .down)
             XCTAssertTrue(app.staticTexts[heading].waitForNonExistence(timeout: 10), heading)
         }
-        XCTAssertFalse(app.buttons["Set up from another device"].exists)
+        XCTAssertFalse(app.buttons["Setup Options"].exists)
     }
 
     private func select(_ target: XCUIElement, moving direction: XCUIRemote.Button) throws {

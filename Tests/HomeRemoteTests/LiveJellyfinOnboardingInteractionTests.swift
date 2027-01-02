@@ -10,6 +10,40 @@ final class LiveJellyfinOnboardingInteractionTests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
+    #if targetEnvironment(simulator)
+    func testSetupOptionsPreservesSourceFocusAndOptOut() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--live-jellyfin-onboarding", "-AppleLanguages", "(en)", "--fresh-setup-options"]
+        app.launch()
+        defer { app.terminate() }
+        let source = app.buttons["Jellyfin"]
+        XCTAssertTrue(source.waitForExistence(timeout: 30), app.debugDescription)
+        waitUntil { source.hasFocus }
+        capture(app, "Provider selection")
+        let options = app.buttons["Setup Options"]
+        select(options, in: app)
+        let toggle = app.descendants(matching: .any)["setup-icloud-sync"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(toggle.value as? String, "1")
+        select(toggle, in: app)
+        waitUntil { toggle.value as? String == "0" }
+        XCTAssertTrue(app.buttons["Receive Setup"].exists)
+        capture(app, "Setup Options")
+        XCUIRemote.shared.press(.menu)
+        waitUntil { options.hasFocus }
+        app.terminate()
+        app.launchArguments.removeLast()
+        app.launch()
+        XCTAssertTrue(source.waitForExistence(timeout: 30))
+        select(options, in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCUIRemote.shared.press(.menu)
+        select(source, in: app)
+        XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: 10))
+    }
+    #endif
+
     func testFreshManualJellyfinSignIn() async throws {
         try await signIn(discovered: false)
     }

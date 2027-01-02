@@ -73,7 +73,7 @@ public struct MacPlaybackSettings: View {
             case .musicPlayer: Text("Music player")
             case .profiles: Text("Profiles")
             case .seerr: Text(verbatim: "Seerr")
-            default: Text(ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "iCloud Sync")
+            default: Text(ProfileSettingsCategory(rawValue: rawValue)?.localizedTitle ?? "Sync & Transfer")
             }
         }
 

@@ -310,7 +310,7 @@ final class PublicMetaDBLiveTVTests: XCTestCase {
             try PublicMetaDBLiveNavigation.select(app.buttons["Continue"], moving: .down)
             XCTAssertTrue(app.staticTexts[heading].waitForNonExistence(timeout: 10))
         }
-        XCTAssertFalse(app.buttons["Set up from another device"].exists)
+        XCTAssertFalse(app.buttons["Setup Options"].exists)
     }
 
     func testOpenPublicMetaDBSettings() throws {

@@ -1962,7 +1962,7 @@
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsCompactMenu|body|SettingsPageLink|Label(\"iCloud Sync\", systemImage: \"icloud\")": {
+    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsCompactMenu|body|SettingsPageLink|Label(\"Sync & Transfer\", systemImage: \"icloud\")": {
       "count": 1,
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
@@ -2134,7 +2134,7 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSSyncSetupSettingsView.swift|PlozziOSSyncSetupSettingsView|idleList|Button|\"Set Up From Another Device\"": {
+    "Sources/AppShelliOS/PlozziOSSyncSetupSettingsView.swift|PlozziOSSyncSetupSettingsView|idleList|Button|\"Receive Setup\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
@@ -3139,14 +3139,14 @@
         "home-row-arrangement"
       ]
     },
-    "Sources/FeatureSettings/ICloudOnboardingView.swift|ICloudOnboardingChoices|body|Button|\"Enable iCloud Sync\"": {
+    "Sources/FeatureSettings/ICloudOnboardingView.swift|SetupOptionsView|body|Toggle|<dynamic>": {
       "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
+      "reason": "First-run access to the device sync switch already indexed in Settings.",
+      "covered_by": ["icloud-sync"]
     },
-    "Sources/FeatureSettings/ICloudOnboardingView.swift|ICloudOnboardingChoices|body|Button|\"Not now\"": {
+    "Sources/FeatureSettings/ICloudOnboardingView.swift|SetupOptionsView|body|Button|<dynamic>": {
       "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
+      "reason": "Receive a one-time setup transfer before connecting a source.",
       "covered_by": []
     },
     "Sources/FeatureSettings/ICloudOnboardingView.swift|ICloudRestorationActions|body|Button|\"Retry\"": {
@@ -3794,7 +3794,7 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/SettingsView.swift|SettingsView|setUpAnotherDeviceRow|Button|<dynamic>": {
+    "Sources/FeatureSettings/SettingsView.swift|SettingsView|transferRow|Button|<dynamic>": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
@@ -4919,14 +4919,14 @@
       }
     },
     {
-      "reason": "Accept, decline or retry the onboarding restore offer; the persistent sync switch is checked on the Sync page.",
+      "reason": "First-run access to the indexed sync switch, navigation and restoration recovery.",
       "covered_by": [
         "icloud-sync"
       ],
       "controls": {
-        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudOnboarding|body|Button|\"Not now\"": 1,
-        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudOnboarding|body|Button|\"Retry\"": 1,
-        "Sources/AppShellMac/MacSyncSettings.swift|MacCloudOnboarding|body|Button|\"Enable iCloud Sync\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupOptions|body|Toggle|\"iCloud Sync\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupOptions|body|Button|\"Retry\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupOptions|body|Button|\"Back\"": 1,
         "Sources/AppShellMac/MacSyncSettings.swift|MacCloudRestoration|body|Button|\"Set up manually\"": 1,
         "Sources/AppShellMac/MacSyncSettings.swift|MacCloudRestoration|body|Button|\"Retry\"": 1
       }
@@ -4949,7 +4949,8 @@
         "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|invitationEntry|Button|\"Open QR Image…\"": 1,
         "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|invitationEntry|Button|\"Continue\"": 1,
         "Sources/AppShellMac/MacSyncSettings.swift|MacSetupSheet|invitationEntry|Button|\"Show Setup Code\"": 1,
-        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Import Setup\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSetupOptions|body|Button|\"Receive Setup\"": 1,
+        "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Receive Setup\"": 1,
         "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Open Setup Invitation…\"": 1,
         "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Send Setup\"": 1,
         "Sources/AppShellMac/MacSyncSettings.swift|MacSyncSettings|body|Button|\"Review\"": 1,

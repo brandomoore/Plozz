@@ -16,7 +16,7 @@ struct SyncSetupSenderPicker: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 32) {
-                OnboardingHeader(Text("Set up another device"))
+                OnboardingHeader(Text("Send Setup"))
                 HStack(alignment: .top, spacing: 36) {
                     SyncSetupSourceQR(invite: invite, expired: inviteExpired, onRefresh: onRefresh)
                         .frame(width: 520)

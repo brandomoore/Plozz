@@ -15,7 +15,7 @@ in **Settings → Sources**.
 | [Network shares](network-shares.md) | Browse files over SMB, WebDAV, NFS, SFTP, FTP or FTPS without a media server |
 | [Music servers](music.md#connect-a-music-server) | Connect Navidrome or another Subsonic/OpenSubsonic server, or use a Plex, Jellyfin or Emby music library |
 | [TV sources](live-tv.md#tv-sources) | Add M3U playlists, Xtream accounts and XMLTV guides, or watch Plex, Jellyfin or Emby channels |
-| [Sync & Recovery](sync-and-recovery.md) | Set up another device, sync through iCloud or restore a missing connection |
+| [Sync & Recovery](sync-and-recovery.md) | Restore with iCloud, opt out in Setup Options, transfer a setup once or recover a missing connection |
 
 ## Profiles & personalization
 

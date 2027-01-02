@@ -6,6 +6,7 @@ import CoreUI
 import FeatureAuth
 import FeatureDiscovery
 import FeatureDiscoveryCore
+import FeatureSettings
 
 struct AddAccountView: View {
     let deviceID: String
@@ -19,6 +20,7 @@ struct AddAccountView: View {
     let onWebDAVShareConfigured: (WebDAVShareConfiguration) -> Void
     let onMediaShareConfigured: (MediaShareOnboardingResult) -> Void
     let onCancel: () -> Void
+    let setupSync: Binding<Bool>
     var onSetUpFromAnotherDevice: (() -> Void)?
     let onSkipSource: (() -> Void)?
     let onCloseSetup: (() -> Void)?
@@ -50,6 +52,7 @@ struct AddAccountView: View {
         onWebDAVShareConfigured: @escaping (WebDAVShareConfiguration) -> Void = { _ in },
         onMediaShareConfigured: @escaping (MediaShareOnboardingResult) -> Void = { _ in },
         onCancel: @escaping () -> Void,
+        setupSync: Binding<Bool> = .constant(false),
         onSetUpFromAnotherDevice: (() -> Void)? = nil,
         onSkipSource: (() -> Void)? = nil,
         onCloseSetup: (() -> Void)? = nil,
@@ -68,6 +71,7 @@ struct AddAccountView: View {
         self.onWebDAVShareConfigured = onWebDAVShareConfigured
         self.onMediaShareConfigured = onMediaShareConfigured
         self.onCancel = onCancel
+        self.setupSync = setupSync
         self.onSetUpFromAnotherDevice = onSetUpFromAnotherDevice
         self.onSkipSource = onSkipSource
         self.onCloseSetup = onCloseSetup
@@ -162,6 +166,7 @@ struct AddAccountView: View {
             isPreparingPlex: isPreparingPlex,
             onBack: cancelPreparationOrReturn,
             onSelect: navigate(to:),
+            setupSync: setupSync,
             onSetUpFromAnotherDevice: onSetUpFromAnotherDevice, onSkipSource: onSkipSource,
             onCloseSetup: onCloseSetup
         )
@@ -249,7 +254,7 @@ private enum ProviderChooserFocus: Hashable {
     case subsonic
     case iptv
     case mediaShare
-    case setUpFromAnotherDevice
+    case setupOptions
 
     init(provider: ProviderKind) {
         switch provider {
@@ -270,25 +275,67 @@ private struct ProviderChooserView: View {
     let isPreparingPlex: Bool
     let onBack: () -> Void
     let onSelect: (ProviderKind) -> Void
+    let setupSync: Binding<Bool>
     var onSetUpFromAnotherDevice: (() -> Void)?
     let onSkipSource: (() -> Void)?
     let onCloseSetup: (() -> Void)?
     @FocusState private var focusedControl: ProviderChooserFocus?
+    @State private var showingOptions = false
+    @State private var returnedFromOptions = false
 
     var body: some View {
+        if showingOptions, let onSetUpFromAnotherDevice {
+            SetupOptionsView(syncEnabled: setupSync, receive: onSetUpFromAnotherDevice)
+                .onExitCommand {
+                    returnedFromOptions = true
+                    showingOptions = false
+                }
+        } else {
+            chooser
+        }
+    }
+
+    private var chooser: some View {
         ZStack(alignment: .topLeading) {
             HStack(spacing: 72) {
                 if showsBranding {
                     FirstRunBranding()
                 }
 
-                ProviderChoiceGroup(
-                    focusedControl: $focusedControl,
-                    isPreparingPlex: isPreparingPlex,
-                    onSelect: onSelect
-                )
-                .allowsHitTesting(!isPreparingPlex)
+                VStack(spacing: 24) {
+                    ProviderChoiceGroup(
+                        focusedControl: $focusedControl,
+                        isPreparingPlex: isPreparingPlex,
+                        onSelect: onSelect
+                    )
+                    .allowsHitTesting(!isPreparingPlex)
+
+                    if onSetUpFromAnotherDevice != nil {
+                        Button { showingOptions = true } label: {
+                            HStack(spacing: 24) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .frame(width: 64)
+                                Text("Setup Options")
+                                Spacer()
+                                Image(systemName: "chevron.forward")
+                                    .font(.caption.weight(.semibold))
+                                    .settingsRowSecondary()
+                            }
+                            .font(.callout.weight(.medium))
+                            .padding(.horizontal, 24)
+                            .frame(height: 80)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                        .disabled(isPreparingPlex)
+                        .focused($focusedControl, equals: .setupOptions)
+                        .padding(12)
+                        .settingsGroupSurface(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius)
+                    }
+                }
+                .frame(width: 720)
             }
+            .padding(.top, showsBranding ? 0 : 48)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if !showsBranding {
@@ -313,14 +360,7 @@ private struct ProviderChooserView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
-            if let onSetUpFromAnotherDevice {
-                Button(action: onSetUpFromAnotherDevice) {
-                    Label("Set up from another device", systemImage: "qrcode")
-                }
-                .buttonStyle(.bordered)
-                .focused($focusedControl, equals: .setUpFromAnotherDevice)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            } else if let onSkipSource {
+            if onSetUpFromAnotherDevice == nil, let onSkipSource {
                 Button("Not Now", action: onSkipSource)
                     .buttonStyle(.bordered)
                     .disabled(isPreparingPlex)
@@ -331,8 +371,8 @@ private struct ProviderChooserView: View {
         .padding(.vertical, 64)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .focusSection()
-        .defaultFocus($focusedControl, .jellyfin)
-        .onAppear { focusedControl = .jellyfin }
+        .defaultFocus($focusedControl, returnedFromOptions ? .setupOptions : .jellyfin)
+        .onAppear { focusedControl = returnedFromOptions ? .setupOptions : .jellyfin }
         .onMoveCommand(perform: bridgeBackButtonFocus)
         .onExitCommand {
             if showsBackButton || isPreparingPlex { onBack() }
@@ -443,7 +483,6 @@ private struct ProviderChoiceGroup: View {
                 }
             }
         }
-        .frame(width: 720)
         .background(
             RoundedRectangle(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius, style: .continuous)
                 .fill(.ultraThinMaterial)

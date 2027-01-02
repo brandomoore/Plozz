@@ -1001,7 +1001,8 @@ public final class AppState {
         accountsProviders.refreshActiveAccountSelection()
         rebuildSettingsModels()
         apply(.accountsChanged(accountsProviders.accounts))
-        setSyncSetupEnabled(true)
+        if syncSetup.finishFirstSetup() { startCloudSyncIfEnabled() }
+        else { scheduleCloudPublish() }
         refreshPendingSyncedServers()
         return outcome
     }

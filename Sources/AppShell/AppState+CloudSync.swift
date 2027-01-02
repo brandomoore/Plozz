@@ -414,6 +414,11 @@ extension AppState {
 
     func startCloudSyncIfEnabled(deferForHome: Bool = false) {
         TraktSharedRefreshBootstrap.install(containerIdentifier: Self.cloudContainerIdentifier)
+        if !Self.isRunningUnitTests {
+            initialSetupRestoration.prepareFirstSetup(syncSetup, profiles: profilesModel) { [weak self] in
+                self?.restoreInitialICloudSetup()
+            }
+        }
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
         // Touching a CloudKit container without the iCloud entitlement traps the XCTest
         // process rather than returning an error.
@@ -486,12 +491,11 @@ extension AppState {
         }
     }
 
-    public func completeICloudOnboarding(_ enabled: Bool) {
-        guard syncSetup.needsOnboardingChoice else { return }
-        if enabled {
-            setSyncSetupEnabled(true)
+    func setFirstRunSyncEnabled(_ enabled: Bool) {
+        if !syncSetup.isEnabled && !profilesModel.firstRunProfileSetupComplete {
+            syncSetup.setFirstRunPreference(enabled)
         } else {
-            syncSetup.setEnabled(false)
+            setSyncSetupEnabled(enabled)
         }
     }
 
@@ -536,6 +540,10 @@ extension AppState {
     }
 
     public func continueManualICloudSetupIfReady() {
+        if isActiveProfileAuthorized, profilesModel.firstRunProfileSetupComplete,
+           initialSetupRestoration.phase == .hidden, syncSetup.finishFirstSetup() {
+            startCloudSyncIfEnabled()
+        }
         guard isActiveProfileAuthorized, !profilesModel.activeProfile.needsSetup,
               initialSetupRestoration.isManualSetupPending,
               initialSetupRestoration.phase == .hidden else { return }

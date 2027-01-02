@@ -55,6 +55,10 @@ public struct SyncSetupFeatureFlag: Sendable {
         }
     }
 
+    package func deferActivationUntilSetupCompletes() {
+        defaults.set(true, forKey: Self.onboardingKey)
+    }
+
     public var isEnabled: Bool {
         get {
             guard !needsOnboardingChoice else { return false }

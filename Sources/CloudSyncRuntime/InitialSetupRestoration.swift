@@ -1,5 +1,8 @@
 import Observation
 import CoreModels
+import CoreNetworking
+import FeatureSyncCloud
+import FeatureSyncSetup
 
 @MainActor
 @Observable
@@ -39,6 +42,69 @@ public final class InitialSetupRestoration {
         }
     }
 
+    private func schedulePresentation(after delay: Duration, action: @escaping @MainActor () -> Void) {
+        let current = generation
+        presentationTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+                guard !Task.isCancelled, self?.generation == current else { return }
+                action()
+            } catch is CancellationError {
+                return
+            } catch {
+                assertionFailure("Unexpected restoration clock failure: \(error)")
+            }
+        }
+    }
+
+    public func prepareFirstSetup(
+        _ setup: SyncSetupService, profiles: ProfilesModel, restore: @escaping @MainActor () -> Void
+    ) {
+        guard setup.needsOnboardingChoice else { return }
+        if profiles.firstRunProfileSetupComplete {
+            setup.finishFirstSetup()
+            return
+        }
+        guard setup.canDiscoverSetup else { return }
+        let generation = profiles.selectionGeneration
+        checkForExistingSetup {
+            guard profiles.selectionGeneration == generation, !profiles.firstRunProfileSetupComplete,
+                  setup.beginInitialRestore() else { return }
+            restore()
+        }
+    }
+
+    func checkForExistingSetup(
+        lookup: @escaping @Sendable () async throws -> Bool = CloudConfigSyncService.hasExistingSetup,
+        restore: @escaping @MainActor () -> Void
+    ) {
+        guard flag.needsOnboardingChoice, phase == .hidden, task == nil else { return }
+        generation += 1
+        let current = generation
+        phase = .checking
+        activity = .checkingICloud
+        schedulePresentation(after: .seconds(6)) { [weak self] in
+            PlozzLog.sync.info("Initial iCloud lookup timed out; continuing with local setup")
+            self?.cancel()
+        }
+        task = Task { [weak self] in
+            let found: Bool
+            do {
+                found = try await lookup()
+            } catch {
+                if !Task.isCancelled { PlozzLog.sync.error("Could not check for an existing iCloud setup") }
+                found = false
+            }
+            guard let self, generation == current else { return }
+            presentationTask?.cancel()
+            presentationTask = nil
+            task = nil
+            phase = .hidden
+            activity = nil
+            if found, flag.needsOnboardingChoice, !OfflineMode.shared.isEnabled { restore() }
+        }
+    }
+
     public func start(
         operation: @escaping @MainActor () async -> Bool,
         onRestored: @escaping @MainActor () -> Void = {}
@@ -50,17 +116,7 @@ public final class InitialSetupRestoration {
         phase = .checking
         activity = .checkingICloud
         recordProgress()
-        presentationTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: Self.progressDelay)
-                guard self?.generation == current else { return }
-                self?.showProgress()
-            } catch is CancellationError {
-                return
-            } catch {
-                assertionFailure("Unexpected restoration clock failure: \(error)")
-            }
-        }
+        schedulePresentation(after: Self.progressDelay) { [weak self] in self?.showProgress() }
         task = Task { [weak self] in
             let completed = await operation()
             guard let self, generation == current else { return }

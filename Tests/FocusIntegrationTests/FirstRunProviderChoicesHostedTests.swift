@@ -75,7 +75,7 @@ final class FirstRunProviderChoicesHostedTests: XCTestCase {
                 AddAccountView(
                     deviceID: "first-run-choice-fixture", canReturnToApp: canReturnToApp,
                     onMediaBrowserServerSelected: { _ in }, onPlexAuthenticated: { _ in },
-                    onCancel: {}, onSetUpFromAnotherDevice: {}
+                    onCancel: {}, onSetUpFromAnotherDevice: canReturnToApp ? nil : {}
                 )
                 .environment(\.themePalette, .dark)
                 .environment(\.locale, Locale(identifier: "en_US"))
@@ -107,8 +107,16 @@ final class FirstRunProviderChoicesHostedTests: XCTestCase {
             let music = try XCTUnwrap(request.results?.first {
                 $0.topCandidates(1).first?.string.contains("Navidrome") == true
             })
-            XCTAssertGreaterThan(music.boundingBox.minY * window.bounds.height, 140,
-                                 "Music sign-in must leave space for the bottom transfer control")
+            XCTAssertEqual(labels.contains { $0.contains("Setup Options") }, !canReturnToApp)
+            if !canReturnToApp {
+                let options = try XCTUnwrap(request.results?.first {
+                    $0.topCandidates(1).first?.string.contains("Setup Options") == true
+                })
+                XCTAssertLessThan(options.boundingBox.maxY, music.boundingBox.minY)
+                XCTAssertEqual(options.boundingBox.minX * window.bounds.width,
+                               music.boundingBox.minX * window.bounds.width, accuracy: 12)
+                XCTAssertGreaterThan(options.boundingBox.minY * window.bounds.height, 60)
+            }
             XCTAssertEqual(labels.contains("Add Source"), canReturnToApp, "\(labels)")
             if canReturnToApp {
                 let heading = try XCTUnwrap(request.results?.first { $0.topCandidates(1).first?.string == "Add Source" })
