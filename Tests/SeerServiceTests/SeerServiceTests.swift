@@ -186,6 +186,16 @@ final class SeerMapperTests: XCTestCase {
         XCTAssertEqual(availability.requestPickerSeasons.map(\.number), [2, 3, 4])
     }
 
+    func testUnrequestedSeasonsUseLabelsForBareNumbersAndKeepCustomNames() throws {
+        let json = """
+        {"seasons":[{"seasonNumber":1,"name":" 1 "},{"seasonNumber":2,"name":"The Outback"},
+                    {"seasonNumber":3,"name":"1984"},{"seasonNumber":4,"name":"04"}]}
+        """
+        let details = try JSONDecoder().decode(SeerMediaDetails.self, from: Data(json.utf8))
+        let availability = SeerMapper.requestAvailability(from: details)
+        XCTAssertEqual(availability.seasons.map(\.title), ["Season 1", "The Outback", "1984", "Season 4"])
+    }
+
     func testSeasonPremiereDecodesFromExistingDetailsAndExplainsApprovedRequest() throws {
         let data = Data("""
         {

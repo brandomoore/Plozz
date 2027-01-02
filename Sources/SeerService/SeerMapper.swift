@@ -137,11 +137,10 @@ enum SeerMapper {
             if posters[season.seasonNumber] == nil {
                 posters[season.seasonNumber] = imageURL(path: season.posterPath, size: posterSize)
             }
-            let title = season.name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
-                ?? "Season \(season.seasonNumber)"
-            if titles[season.seasonNumber] == nil
-                || titles[season.seasonNumber] == "Season \(season.seasonNumber)" {
-                titles[season.seasonNumber] = title
+            let fallback = "Season \(season.seasonNumber)"
+            if titles[season.seasonNumber] == nil || titles[season.seasonNumber] == fallback {
+                let name = season.name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+                titles[season.seasonNumber] = name.flatMap { Int($0) == season.seasonNumber ? nil : $0 } ?? fallback
             }
             if let date = MediaItem.calendarDayReleaseDate(from: season.airDate) {
                 premiereDates[season.seasonNumber] = min(
