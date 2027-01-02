@@ -21,6 +21,12 @@ final class LiveJellyfinOnboardingInteractionTests: XCTestCase {
         waitUntil { source.hasFocus }
         capture(app, "Provider selection")
         let options = app.buttons["Setup Options"]
+        let lastSource = app.buttons["Navidrome (Subsonic)"].exists ? app.buttons["Navidrome (Subsonic)"] : app.buttons["IPTV"]
+        XCTAssertEqual(options.frame.minX, lastSource.frame.minX, accuracy: 1)
+        XCTAssertEqual(options.frame.width, lastSource.frame.width, accuracy: 1)
+        XCTAssertEqual(options.frame.height, lastSource.frame.height, accuracy: 1)
+        XCTAssertEqual(options.frame.minY - lastSource.frame.minY,
+                       app.buttons["Emby"].frame.minY - app.buttons["Plex"].frame.minY, accuracy: 1)
         select(options, in: app)
         let toggle = app.descendants(matching: .any)["setup-icloud-sync"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)

@@ -4,47 +4,49 @@ import CoreUI
 import SwiftUI
 
 struct ServerProviderChoices: View {
+    var showOptions: (() -> Void)?
     let onSelect: (ProviderKind) -> Void
 
     var body: some View {
+        let rows = SetupSourceChoice.rows(
+            includeSubsonic: AppReleaseChannel.current.isBeta && showOptions != nil,
+            includeOptions: showOptions != nil
+        )
         SettingsSectionGroup {
-            ForEach([ProviderKind.jellyfin, .plex, .emby, .silo, .mediaShare, .iptv], id: \.self) { provider in
-                Button {
-                    onSelect(provider)
-                } label: {
-                    HStack(spacing: 16) {
-                        ProviderBrandMark(provider: provider, size: 40)
-                            .accessibilityHidden(true)
-                        Text(verbatim: provider.displayName)
-                            .font(.headline)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.forward")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("add-server-provider-\(provider.rawValue)")
-            }
+            ForEach(rows, id: \.self) { choice in row(choice) }
         }
-        if AppReleaseChannel.current.isBeta {
-            SettingsSectionGroup {
-                Button {
-                    onSelect(.subsonic)
-                } label: {
-                    HStack(spacing: 16) {
-                        ProviderBrandMark(provider: .subsonic, size: 40).accessibilityHidden(true)
-                        Text(verbatim: ProviderKind.subsonic.displayName)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.forward").accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("add-server-provider-subsonic")
-            }
+        if AppReleaseChannel.current.isBeta && showOptions == nil {
+            SettingsSectionGroup { row(.provider(.subsonic)) }
         }
+    }
+
+    private func row(_ choice: SetupSourceChoice) -> some View {
+        Button {
+            switch choice {
+            case .provider(let provider): onSelect(provider)
+            case .options: showOptions?()
+            }
+        } label: {
+            HStack(spacing: 16) {
+                switch choice {
+                case .provider(let provider):
+                    ProviderBrandMark(provider: provider, size: 40).accessibilityHidden(true)
+                    Text(verbatim: provider.displayName)
+                case .options:
+                    SetupOptionsMark(size: 40)
+                    Text("Setup Options")
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier(choice.accessibilityIdentifier)
     }
 }
 

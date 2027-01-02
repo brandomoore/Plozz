@@ -247,26 +247,7 @@ struct AddAccountView: View {
 
 private enum ProviderChooserFocus: Hashable {
     case back, close
-    case jellyfin
-    case emby
-    case plex
-    case silo
-    case subsonic
-    case iptv
-    case mediaShare
-    case setupOptions
-
-    init(provider: ProviderKind) {
-        switch provider {
-        case .jellyfin: self = .jellyfin
-        case .emby: self = .emby
-        case .plex: self = .plex
-        case .silo: self = .silo
-        case .subsonic: self = .subsonic
-        case .iptv: self = .iptv
-        case .mediaShare: self = .mediaShare
-        }
-    }
+    case row(SetupSourceChoice)
 }
 
 private struct ProviderChooserView: View {
@@ -282,6 +263,10 @@ private struct ProviderChooserView: View {
     @FocusState private var focusedControl: ProviderChooserFocus?
     @State private var showingOptions = false
     @State private var returnedFromOptions = false
+
+    private var entryFocus: ProviderChooserFocus {
+        .row(returnedFromOptions ? .options : .provider(.jellyfin))
+    }
 
     var body: some View {
         if showingOptions, let onSetUpFromAnotherDevice {
@@ -302,37 +287,16 @@ private struct ProviderChooserView: View {
                     FirstRunBranding()
                 }
 
-                VStack(spacing: 24) {
-                    ProviderChoiceGroup(
-                        focusedControl: $focusedControl,
-                        isPreparingPlex: isPreparingPlex,
-                        onSelect: onSelect
-                    )
-                    .allowsHitTesting(!isPreparingPlex)
-
-                    if onSetUpFromAnotherDevice != nil {
-                        Button { showingOptions = true } label: {
-                            HStack(spacing: 24) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .frame(width: 64)
-                                Text("Setup Options")
-                                Spacer()
-                                Image(systemName: "chevron.forward")
-                                    .font(.caption.weight(.semibold))
-                                    .settingsRowSecondary()
-                            }
-                            .font(.callout.weight(.medium))
-                            .padding(.horizontal, 24)
-                            .frame(height: 80)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(SettingsFocusButtonStyle(size: .contained))
-                        .disabled(isPreparingPlex)
-                        .focused($focusedControl, equals: .setupOptions)
-                        .padding(12)
-                        .settingsGroupSurface(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius)
+                ProviderChoiceGroup(
+                    focusedControl: $focusedControl, isPreparingPlex: isPreparingPlex,
+                    includesOptions: onSetUpFromAnotherDevice != nil
+                ) { choice in
+                    switch choice {
+                    case .provider(let provider): onSelect(provider)
+                    case .options: showingOptions = true
                     }
                 }
+                .allowsHitTesting(!isPreparingPlex)
                 .frame(width: 720)
             }
             .padding(.top, showsBranding ? 0 : 48)
@@ -371,8 +335,8 @@ private struct ProviderChooserView: View {
         .padding(.vertical, 64)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .focusSection()
-        .defaultFocus($focusedControl, returnedFromOptions ? .setupOptions : .jellyfin)
-        .onAppear { focusedControl = returnedFromOptions ? .setupOptions : .jellyfin }
+        .defaultFocus($focusedControl, entryFocus)
+        .onAppear { focusedControl = entryFocus }
         .onMoveCommand(perform: bridgeBackButtonFocus)
         .onExitCommand {
             if showsBackButton || isPreparingPlex { onBack() }
@@ -382,20 +346,14 @@ private struct ProviderChooserView: View {
     private func bridgeBackButtonFocus(_ direction: MoveCommandDirection) {
         guard showsBackButton else { return }
         switch (focusedControl, direction) {
-        case (.some(.jellyfin), .left),
-             (.some(.emby), .left),
-             (.some(.plex), .left),
-             (.some(.silo), .left),
-             (.some(.subsonic), .left),
-             (.some(.iptv), .left),
-             (.some(.mediaShare), .left):
+        case (.some(.row), .left):
             focusedControl = .back
         case (.some(.back), .right):
-            focusedControl = .jellyfin
-        case (.some(.jellyfin), .right) where onCloseSetup != nil:
+            focusedControl = .row(.provider(.jellyfin))
+        case (.some(.row(.provider(.jellyfin))), .right) where onCloseSetup != nil:
             focusedControl = .close
         case (.some(.close), .left):
-            focusedControl = .jellyfin
+            focusedControl = .row(.provider(.jellyfin))
         default:
             break
         }
@@ -419,86 +377,30 @@ private struct FirstRunBranding: View {
 private struct ProviderChoiceGroup: View {
     let focusedControl: FocusState<ProviderChooserFocus?>.Binding
     let isPreparingPlex: Bool
-    let onSelect: (ProviderKind) -> Void
+    let includesOptions: Bool
+    let onSelect: (SetupSourceChoice) -> Void
 
     var body: some View {
+        let rows = SetupSourceChoice.rows(includeSubsonic: AppReleaseChannel.current.isBeta, includeOptions: includesOptions)
         VStack(spacing: 0) {
-            ProviderChoiceRow(
-                provider: .jellyfin,
-                height: AppReleaseChannel.current.isBeta ? 88 : 108,
-                focusedControl: focusedControl
-            ) {
-                onSelect(.jellyfin)
-            }
-
-            Divider().padding(.horizontal, 1)
-
-            ProviderChoiceRow(
-                provider: .plex,
-                height: AppReleaseChannel.current.isBeta ? 88 : 108,
-                isLoading: isPreparingPlex,
-                focusedControl: focusedControl
-            ) {
-                onSelect(.plex)
-            }
-
-            Divider().padding(.horizontal, 1)
-
-            ProviderChoiceRow(
-                provider: .emby,
-                height: AppReleaseChannel.current.isBeta ? 88 : 108,
-                focusedControl: focusedControl
-            ) {
-                onSelect(.emby)
-            }
-
-            Divider().padding(.horizontal, 1)
-
-            ProviderChoiceRow(
-                provider: .silo,
-                height: 88,
-                focusedControl: focusedControl
-            ) {
-                onSelect(.silo)
-            }
-
-            Divider().padding(.horizontal, 1)
-
-            ProviderChoiceRow(
-                provider: .mediaShare,
-                height: AppReleaseChannel.current.isBeta ? 88 : 108,
-                focusedControl: focusedControl
-            ) {
-                onSelect(.mediaShare)
-            }
-
-            Divider().padding(.horizontal, 1)
-            ProviderChoiceRow(provider: .iptv, height: 88, focusedControl: focusedControl) {
-                onSelect(.iptv)
-            }
-            if AppReleaseChannel.current.isBeta {
-                Divider().padding(.horizontal, 1)
-                ProviderChoiceRow(provider: .subsonic, height: 88, focusedControl: focusedControl) {
-                    onSelect(.subsonic)
+            ForEach(rows, id: \.self) { choice in
+                if choice != rows.first { Divider().padding(.horizontal, 1) }
+                ProviderChoiceRow(
+                    choice: choice, height: AppReleaseChannel.current.isBeta ? 88 : 108,
+                    isLoading: choice == .provider(.plex) && isPreparingPlex,
+                    focusedControl: focusedControl
+                ) {
+                    guard !isPreparingPlex else { return }
+                    onSelect(choice)
                 }
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        }
-        .clipShape(
-            RoundedRectangle(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius, style: .continuous)
-        )
+        .settingsGroupSurface(cornerRadius: SettingsFormMetrics.groupCornerRadius)
     }
 }
 
 private struct ProviderChoiceRow: View {
-    let provider: ProviderKind
+    let choice: SetupSourceChoice
     let height: CGFloat
     var isLoading = false
     let focusedControl: FocusState<ProviderChooserFocus?>.Binding
@@ -507,10 +409,14 @@ private struct ProviderChoiceRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 24) {
-                ProviderBrandMark(provider: provider, size: 64)
-
-                Text(verbatim: provider.displayName)
-                    .font(.system(size: 32, weight: .semibold))
+                switch choice {
+                case .provider(let provider):
+                    ProviderBrandMark(provider: provider, size: 64)
+                    Text(verbatim: provider.displayName)
+                case .options:
+                    SetupOptionsMark(size: 64)
+                    Text("Setup Options")
+                }
 
                 Spacer(minLength: 24)
 
@@ -518,17 +424,18 @@ private struct ProviderChoiceRow: View {
                     ProviderLoadingIndicator()
                 } else {
                     Image(systemName: "chevron.forward")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(PlozzTypography.font(size: 22, weight: .semibold))
                         .settingsRowSecondary()
                 }
             }
+            .font(PlozzTypography.font(size: 32, weight: .semibold))
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
             .frame(height: height)
             .contentShape(Rectangle())
         }
         .buttonStyle(SettingsFocusButtonStyle(size: .contained))
-        .focused(focusedControl, equals: ProviderChooserFocus(provider: provider))
+        .focused(focusedControl, equals: .row(choice))
         .padding(12)
     }
 }

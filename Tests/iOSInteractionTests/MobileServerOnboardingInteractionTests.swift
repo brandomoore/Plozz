@@ -70,10 +70,19 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         }
         if !music.isHittable { app.swipeUp() }
         XCTAssertTrue(music.isHittable)
-        let options = app.buttons["Setup Options"]
+        let options = app.buttons["setup-options"]
         XCTAssertTrue(options.exists)
         XCTAssertGreaterThanOrEqual(options.frame.minY, music.frame.maxY)
+        XCTAssertEqual(options.frame.width, music.frame.width, accuracy: 1)
+        XCTAssertEqual(options.frame.height, music.frame.height, accuracy: 1)
         attach(app, name: "Subsonic-first-launch")
+        if !options.isHittable { app.swipeUp() }
+        options.tap()
+        XCTAssertTrue(app.switches["setup-icloud-sync"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Receive Setup"].isHittable)
+        attach(app, name: "Setup-options")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(music.waitForExistence(timeout: 5))
         music.tap()
         XCTAssertTrue(app.textFields["subsonic-address"].waitForExistence(timeout: 5))
     }
@@ -207,7 +216,6 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
     func testEveryOnboardingStageOnThisDevice() throws {
         var pageActionSize: CGSize?
         let actions = [
-            "welcome": ["Setup Options"],
             "discovery": ["Connect"],
             "quick": ["Use Password"],
             "password": ["Sign In", "Use Quick Connect"],

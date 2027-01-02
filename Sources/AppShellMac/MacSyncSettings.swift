@@ -62,24 +62,47 @@ struct MacSetupOptions: View {
 
     var body: some View {
         let cloud = session.cloud
-        VStack(spacing: 18) {
-            Text("Setup Options").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            if cloud.available {
-                Toggle("iCloud Sync", isOn: Binding(get: { cloud.needsChoice || cloud.enabled }, set: cloud.setEnabled))
-                    .toggleStyle(.switch)
-                    .disabled(cloud.starting || cloud.status.isRecovering)
-                Text("Keep profiles and settings in sync across your devices.").foregroundStyle(.secondary)
-                if let problem = cloud.problem { Text(problem) }
-                if cloud.service == nil { Button("Retry", action: cloud.retryAttachment) }
+        Form {
+            Section {
+                if cloud.available {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("iCloud Sync", systemImage: "icloud", isOn: Binding(
+                            get: { cloud.needsChoice || cloud.enabled }, set: cloud.setEnabled
+                        ))
+                        .disabled(cloud.starting || cloud.status.isRecovering)
+                        Text("Keep profiles and settings in sync across your devices.").foregroundStyle(.secondary)
+                        if let problem = cloud.problem { Text(problem) }
+                        if cloud.service == nil { Button("Retry", action: cloud.retryAttachment) }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        session.setupInvitations.present(.receive(nil), in: session, fromSettings: false)
+                    } label: {
+                        HStack {
+                            Label("Receive Setup", systemImage: "square.and.arrow.down")
+                            Spacer()
+                            Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!session.canPresentDeviceSetup || session.setupInvitations.hasInvitation)
+                    Text("Copy a setup once from another device. No iCloud required.").foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Setup Options").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            } footer: {
+                Button("Back", action: back).keyboardShortcut(.cancelAction).macPageControl()
             }
-            Button("Receive Setup", systemImage: "square.and.arrow.down") {
-                session.setupInvitations.present(.receive(nil), in: session, fromSettings: false)
-            }.macPageControl()
-                .disabled(!session.canPresentDeviceSetup || session.setupInvitations.hasInvitation)
-            Text("Copy a setup once from another device. No iCloud required.").foregroundStyle(.secondary)
-            Button("Back", action: back).keyboardShortcut(.cancelAction).macPageControl()
         }
-        .multilineTextAlignment(.center)
+        .formStyle(.grouped)
+        .toggleStyle(MacSettingsSwitchStyle())
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: 600)
+        .frame(maxWidth: .infinity)
+        .background { MacPageBackground() }
+        .macContentScheme()
     }
 }
 

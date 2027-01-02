@@ -2179,14 +2179,9 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/ServerOnboardingViews.swift|ServerProviderChoices|body|Button|provider.displayName": {
+    "Sources/AppShelliOS/ServerOnboardingViews.swift|ServerProviderChoices|row|Button|provider.displayName / \"Setup Options\"": {
       "count": 1,
-      "reason": "Chooses the provider for an explicit new source connection; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/ServerOnboardingViews.swift|ServerProviderChoices|body|Button|ProviderKind.subsonic.displayName": {
-      "count": 1,
-      "reason": "Chooses Navidrome/Subsonic for an explicit new source connection; not a preference value.",
+      "reason": "Opens a source connection or the first-run Setup Options editor; not a preference value.",
       "covered_by": []
     },
     "Sources/CoreUI/ServerAddressSettingsLink.swift|ServerAddressSettingsLink|body|Button|\"Add or manage addresses\" / \"Use a local or remote address to reach this server.\"": {

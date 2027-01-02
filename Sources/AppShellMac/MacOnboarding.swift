@@ -445,11 +445,11 @@ private struct MacSourceGroup: View {
                 ForEach(providers, id: \.self) { kind in
                     Button { select(kind) } label: {
                         if #available(macOS 26, *), !reduceTransparency {
-                            MacSourceTileLabel(kind: kind)
+                            MacSourceTileLabel(choice: .provider(kind))
                                 .padding(.horizontal, 8).padding(.vertical, 5)
                                 .glassEffect(.regular.interactive(), in: CardGeometry.card)
                         } else {
-                            MacSourceTileLabel(kind: kind)
+                            MacSourceTileLabel(choice: .provider(kind))
                         }
                     }
                     .accessibilityIdentifier("add-server-provider-\(kind.rawValue)")
@@ -461,31 +461,34 @@ private struct MacSourceGroup: View {
 
 private struct MacSetupSourceList: View {
     let compact: Bool
-    let select: (ProviderKind) -> Void
+    let includesOptions: Bool
+    let select: (SetupSourceChoice) -> Void
     @Environment(\.themePalette) private var palette
     @Environment(\.macReduceTransparency) private var reduceTransparency
-    @State private var hovered: ProviderKind?
+    @State private var hovered: SetupSourceChoice?
 
     var body: some View {
-        let providers = MacProviderChoices.providers
+        let rows = SetupSourceChoice.rows(
+            includeSubsonic: MacProviderChoices.providers.contains(.subsonic), includeOptions: includesOptions
+        )
         VStack(spacing: 0) {
-            ForEach(providers, id: \.self) { kind in
-                if kind != providers.first {
+            ForEach(rows, id: \.self) { choice in
+                if choice != rows.first {
                     Divider().padding(.leading, compact ? 58 : 68)
                 }
-                Button { select(kind) } label: {
-                    MacSourceTileLabel(kind: kind, compact: compact, spacing: 12)
+                Button { select(choice) } label: {
+                    MacSourceTileLabel(choice: choice, compact: compact, spacing: 12)
                         .padding(.horizontal, 16)
                         .padding(.vertical, compact ? 3 : 6)
-                        .background(palette.primaryText.opacity(hovered == kind ? 0.07 : 0))
+                        .background(palette.primaryText.opacity(hovered == choice ? 0.07 : 0))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .onHover { inside in
-                    if inside { hovered = kind }
-                    else if hovered == kind { hovered = nil }
+                    if inside { hovered = choice }
+                    else if hovered == choice { hovered = nil }
                 }
-                .accessibilityIdentifier("add-server-provider-\(kind.rawValue)")
+                .accessibilityIdentifier(choice.accessibilityIdentifier)
             }
         }
         .controlSize(.regular)
@@ -497,7 +500,7 @@ private struct MacSetupSourceList: View {
 }
 
 private struct MacSourceTileLabel: View {
-    let kind: ProviderKind
+    let choice: SetupSourceChoice
     var compact = false
     var spacing: CGFloat = 8
     @Environment(\.themePalette) private var palette
@@ -507,19 +510,23 @@ private struct MacSourceTileLabel: View {
         .joined(separator: ", ")
 
     var body: some View {
-        let subtitle: String? = switch kind { // l10n:content — protocol and service names
-        case .mediaShare: Self.shareProtocols
-        case .iptv: "M3U · Xtream"
-        case .subsonic: "Subsonic"
+        let subtitle: String? = switch choice { // l10n:content — protocol and service names
+        case .provider(.mediaShare): Self.shareProtocols
+        case .provider(.iptv): "M3U · Xtream"
+        case .provider(.subsonic): "Subsonic"
         default: nil
         }
         HStack(spacing: spacing) {
-            MacProviderMark(kind: kind, size: compact ? 30 : 40).accessibilityHidden(true)
+            switch choice {
+            case .provider(let kind): MacProviderMark(kind: kind, size: compact ? 30 : 40).accessibilityHidden(true)
+            case .options: SetupOptionsMark(size: compact ? 30 : 40)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                switch kind {
-                case .mediaShare: Text("Add Share")
-                case .subsonic: Text(verbatim: "Navidrome")
-                default: Text(verbatim: kind.displayName)
+                switch choice {
+                case .provider(.mediaShare): Text("Add Share")
+                case .provider(.subsonic): Text(verbatim: "Navidrome")
+                case .provider(let kind): Text(verbatim: kind.displayName)
+                case .options: Text("Setup Options")
                 }
                 if let subtitle {
                     Text(verbatim: subtitle).font(.caption).foregroundStyle(palette.secondaryText)
@@ -770,14 +777,20 @@ struct MacFirstRun: View {
     }
 
     var body: some View {
+        if viewer.step == .source, showingOptions, session.canManageSync {
+            MacSetupOptions(session: session) { showingOptions = false }
+        } else {
+            setupPage
+        }
+    }
+
+    private var setupPage: some View {
         MacSetupPage(choosingProfile: paused) { compact in
             Group {
                 switch viewer.step {
                 case .details:
                     MacProfileEditor(profile: profile, onboarding: true) { move(.source) }
                         .id(profile.id)
-                case .source where showingOptions && session.canManageSync:
-                    MacSetupOptions(session: session) { showingOptions = false }
                 case .source:
                     MacWelcomeHeader(compact: compact)
                     MacPendingServers(session: session)
@@ -785,9 +798,16 @@ struct MacFirstRun: View {
                         Label { Text(verbatim: library.sourceName) } icon: { Image(systemName: "checkmark.circle") }
                             .font(.headline)
                     }
-                    MacSetupSourceList(compact: compact) { provider in
-                        session.initialProvider = provider
-                        session.choosingServer = true
+                    MacSetupSourceList(
+                        compact: compact, includesOptions: session.library == nil && session.canManageSync && session.cloud.setup != nil
+                    ) { choice in
+                        switch choice {
+                        case .provider(let provider):
+                            session.initialProvider = provider
+                            session.choosingServer = true
+                        case .options:
+                            showingOptions = true
+                        }
                     }
                     .padding(.vertical, compact ? 2 : 10)
                     HStack(spacing: 16) {
@@ -797,12 +817,6 @@ struct MacFirstRun: View {
                         if session.library != nil {
                             Button("Continue") { move(.libraries) }.macProviderPrimary()
                         } else {
-                            if session.canManageSync, session.cloud.setup != nil {
-                                Button("Setup Options", systemImage: "slider.horizontal.3") {
-                                    showingOptions = true
-                                }
-                                .macProviderPrimary(defaultAction: false)
-                            }
                             Button("Not Now") { move(.theme) }.buttonStyle(.borderless)
                         }
                     }

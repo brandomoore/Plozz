@@ -180,28 +180,31 @@ public struct SetupOptionsView: View {
     public var body: some View {
         GeometryReader { geometry in
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: SettingsFormMetrics.sectionSpacing) {
                     Text("Setup Options")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
                     SettingsSectionGroup {
-                        Toggle(isOn: $syncEnabled) {
-                            Label("iCloud Sync", systemImage: "icloud")
+                        SettingsDescribedControl {
+                            Toggle(isOn: $syncEnabled) {
+                                Label("iCloud Sync", systemImage: "icloud")
+                            }
+                            .focused($focused)
+                            .accessibilityIdentifier("setup-icloud-sync")
+                        } description: {
+                            Text("Keep profiles and settings in sync across your devices.")
                         }
-                        .focused($focused)
-                        .accessibilityIdentifier("setup-icloud-sync")
-                    } footer: {
-                        Text("Keep profiles and settings in sync across your devices.")
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     SettingsSectionGroup {
-                        Button(action: receive) {
-                            Label("Receive Setup", systemImage: "square.and.arrow.down")
+                        SettingsDescribedControl {
+                            Button(action: receive) {
+                                SettingsDisclosureLabel {
+                                    Label("Receive Setup", systemImage: "square.and.arrow.down")
+                                }
+                            }
+                        } description: {
+                            Text("Copy a setup once from another device. No iCloud required.")
                         }
-                        .settingsActionRow()
-                    } footer: {
-                        Text("Copy a setup once from another device. No iCloud required.")
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: 960)

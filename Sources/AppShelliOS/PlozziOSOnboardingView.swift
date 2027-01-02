@@ -22,7 +22,6 @@ struct PlozziOSOnboardingView: View {
                         Spacer(minLength: geo.size.height * (AppReleaseChannel.current.isBeta ? 0.02 : 0.08))
                         header
                         providerList
-                        optionsButton
                         Spacer(minLength: 32)
                     }
                     .frame(maxWidth: 640)
@@ -67,25 +66,13 @@ struct PlozziOSOnboardingView: View {
     }
 
     private var providerList: some View {
-        ServerProviderChoices { provider in
+        ServerProviderChoices(showOptions: { showOptions = true }) { provider in
             if provider == .mediaShare {
                 showAddShare = true
             } else {
                 addProvider = OnboardingProvider(kind: provider)
             }
         }
-    }
-
-    private var optionsButton: some View {
-        Button {
-            showOptions = true
-        } label: {
-            Label("Setup Options", systemImage: "slider.horizontal.3")
-                .plozzPageActionLabel()
-        }
-        .plozzPageActionButton(role: .secondary)
-        .controlSize(.large)
-        .tint(palette.accent)
     }
 }
 
