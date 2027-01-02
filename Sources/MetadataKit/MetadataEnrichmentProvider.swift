@@ -37,7 +37,8 @@ public struct ProviderPolicy: Sendable, Equatable {
     public static let idleBacklogFallback = ProviderPolicy(
         requestsPerSecond: 1,
         burst: 2,
-        eligibleTiers: [.idleBacklog]
+        eligibleTiers: [.idleBacklog],
+        version: 2
     )
 }
 

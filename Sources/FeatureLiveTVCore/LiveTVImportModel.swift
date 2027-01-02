@@ -1010,8 +1010,18 @@ public final class LiveTVImportModel {
             $0.source.isEnabled && $0.availability?.supportsGuide == true && $0.guideFailure != .permissionDenied
         }.compactMap { cachedServerCatalogs[$0.id]?.pendingGuideChannelIDs }
         let nativeChannelIDs = Set(nativePrograms.map(\.channelID))
+        var channels = sourceChannels
+        if cachedGuides.values.contains(where: { $0.guideIcons != nil }) {
+            for index in channels.indices {
+                let id = channels[index].id
+                guard let source = chosen[id]?.sourceID, let guide = cachedGuides[source],
+                      let match = guide.matches[id], match.method >= .verifiedAlias,
+                      let icon = guide.guideIcons?[match.guideChannelID] else { continue }
+                channels[index].guideLogoURL = icon
+            }
+        }
         model.publishCatalog(
-            channels: sourceChannels, validatedPrograms: programs, changedChannelIDs: changedChannelIDs,
+            channels: channels, validatedPrograms: programs, changedChannelIDs: changedChannelIDs,
             knownGuideChannelIDs: nativeChannelIDs.union(chosen.keys).union(generatedChannels.map(\.id)),
             pendingGuideChannelIDs: pendingNativeChannels.dropFirst().reduce(pendingNativeChannels.first ?? []) { $0.union($1) }
         )

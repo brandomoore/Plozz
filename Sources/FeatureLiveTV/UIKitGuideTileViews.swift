@@ -26,7 +26,7 @@ final class UIKitGuideStationButton: UIButton {
     private let focusOuterBorderLayer = CAShapeLayer()
     private let focusInnerBorderLayer = CAShapeLayer()
 
-    private var loadedURL: URL?
+    private var loadedLogo: LiveTVChannelLogo?
     private var loadedPrefersLight = false
     private var resolvedArtwork: ChannelLogoResolvedArtwork?
     private var logoTask: Task<Void, Never>?
@@ -127,7 +127,7 @@ final class UIKitGuideStationButton: UIButton {
     func prepareForReuse() {
         logoTask?.cancel()
         logoTask = nil
-        loadedURL = nil
+        loadedLogo = nil
         resolvedArtwork = nil
         logoImageView.image = nil
         logoImageView.isHidden = true
@@ -204,7 +204,7 @@ final class UIKitGuideStationButton: UIButton {
         if isPlozzWordmark {
             logoTask?.cancel()
             logoTask = nil
-            loadedURL = nil
+            loadedLogo = nil
             resolvedArtwork = nil
             logoImageView.image = nil
             logoImageView.isHidden = true
@@ -218,7 +218,7 @@ final class UIKitGuideStationButton: UIButton {
             wordmarkSignatureLabel.isHidden = true
             moodTintView.isHidden = true
             fallbackLabel.text = channel.name
-            configureRemoteLogo(url: channel.logoURL, prefersLight: environment.palette.isLight)
+            configureRemoteLogo(channel, prefersLight: environment.palette.isLight)
         }
 
         #if os(tvOS)
@@ -255,26 +255,16 @@ final class UIKitGuideStationButton: UIButton {
         set { super.accessibilityHint = newValue }
     }
 
-    private func configureRemoteLogo(url: URL?, prefersLight: Bool) {
-        guard let url else {
-            logoTask?.cancel()
-            logoTask = nil
-            loadedURL = nil
-            resolvedArtwork = nil
-            logoImageView.image = nil
-            logoImageView.isHidden = true
-            fallbackLabel.isHidden = false
-            return
-        }
-
-        if loadedURL == url, loadedPrefersLight == prefersLight, resolvedArtwork != nil || logoTask != nil { return }
+    private func configureRemoteLogo(_ channel: LiveTVChannel, prefersLight: Bool) {
+        let request = LiveTVChannelLogo(channel)
+        if loadedLogo == request, loadedPrefersLight == prefersLight { return }
 
         logoTask?.cancel()
         logoTask = nil
-        loadedURL = url
+        loadedLogo = request
         loadedPrefersLight = prefersLight
 
-        if let cached = ChannelLogoUIKitLoader.cached(for: url, prefersLight: prefersLight) {
+        if let url = channel.preferredLogoURL, let cached = ChannelLogoUIKitLoader.cached(for: url, prefersLight: prefersLight) {
             resolvedArtwork = cached
             applyResolvedLogo()
             return
@@ -285,9 +275,13 @@ final class UIKitGuideStationButton: UIButton {
         logoImageView.isHidden = true
         fallbackLabel.isHidden = false
 
-        logoTask = Task { [weak self] in
-            let loaded = await ChannelLogoUIKitLoader.load(for: url, prefersLight: prefersLight)
-            guard !Task.isCancelled, let self, self.loadedURL == url else { return }
+        logoTask = Task(priority: .utility) { [weak self] in
+            var loaded: ChannelLogoResolvedArtwork?
+            _ = await request.resolve { url in
+                loaded = await ChannelLogoUIKitLoader.load(for: url, prefersLight: prefersLight)
+                return loaded != nil
+            }
+            guard !Task.isCancelled, let self, self.loadedLogo == request else { return }
             self.logoTask = nil
             self.resolvedArtwork = loaded
             self.applyResolvedLogo()

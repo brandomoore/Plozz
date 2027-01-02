@@ -6,6 +6,49 @@ import UIKit
 
 @MainActor
 final class LiveTVCategorySearchInteractionTests: XCTestCase {
+    func testChannelLogoCanBeSavedAndResetFromTheGuide() {
+        let app = launch(guideFirst: true)
+        defer { app.terminate() }
+        let station = channel("Arena One", in: app)
+        func openEditor() {
+            XCTAssertTrue(station.waitForExistence(timeout: 15))
+            #if os(tvOS)
+            activate(station, in: app)
+            let item = app.cells.containing(.other, identifier: "Logo").firstMatch
+            #else
+            station.press(forDuration: 1)
+            let item = app.buttons["Logo"].firstMatch
+            #endif
+            XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
+            activate(item, in: app)
+        }
+        openEditor()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        #if os(tvOS)
+        activate(field, in: app)
+        #else
+        field.tap()
+        #endif
+        let address = "https://example.invalid/icon.png"
+        field.typeText(address)
+        #if os(tvOS)
+        XCUIRemote.shared.press(.menu)
+        #endif
+        let save = app.alerts.buttons["Save"].firstMatch
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5), app.debugDescription)
+        activate(save, in: app)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        openEditor()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, address)
+        activate(app.alerts.buttons["Reset"].firstMatch, in: app)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        openEditor()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts.buttons["Reset"].exists)
+    }
+
     #if os(tvOS)
     func testNativeGuideProgramMenuStartsTheSelectedArchive() {
         let app = launch(guideFirst: true)

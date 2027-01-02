@@ -267,10 +267,8 @@ public actor ArtworkRouter {
                         tmdbCredentialID: credentialID
                     )
                     if let hit = await cache.cached(key) {
-                        return (
-                            index,
-                            hit.map { SourcedValue(value: $0, source: entry.source) } ?? saved
-                        )
+                        let candidate = await Self.checkedArtwork(hit ?? saved?.value, source: entry.source)
+                        return (index, candidate.map { SourcedValue(value: $0, source: entry.source) })
                     }
                     let url: URL?
                     if prefersLandscapeCard {
@@ -281,10 +279,8 @@ public actor ArtworkRouter {
                         url = await entry.provider.artworkURL(kind, for: query)
                     }
                     if entry.source != .fanart { await cache.storeForLookup(url, for: key) }
-                    return (
-                        index,
-                        url.map { SourcedValue(value: $0, source: entry.source) } ?? saved
-                    )
+                    let candidate = await Self.checkedArtwork(url ?? saved?.value, source: entry.source)
+                    return (index, candidate.map { SourcedValue(value: $0, source: entry.source) })
                 }
             }
             var completed = Array<SourcedValue<URL>??>(
@@ -363,12 +359,17 @@ public actor ArtworkRouter {
                     let cached = await cache.cached(Self.providerCacheKey(
                         query: query, kind: kind, source: entry.source, tmdbCredentialID: credentialID
                     ))
-                    if let cached, cached == nil {
-                        return (index, entry.source, saved)
-                    }
-                    let offered = await entry.provider.artworkURLs(kind, for: query, limit: limit)
+                    let offered = cached == .some(nil) ? [] : await entry.provider.artworkURLs(kind, for: query, limit: limit)
                     let fallback = (cached ?? nil).map { [$0] } ?? saved
-                    return (index, entry.source, offered.isEmpty ? fallback : offered)
+                    let candidates = offered.isEmpty ? fallback : offered
+                    guard entry.source == .wikidata || entry.source == .wikipedia else {
+                        return (index, entry.source, candidates)
+                    }
+                    var approved: [URL] = []
+                    for url in candidates {
+                        if let checked = await CommonsArtwork.shared.approved(url) { approved.append(checked) }
+                    }
+                    return (index, entry.source, approved)
                 }
             }
             var completed = Array<[URL]?>(repeating: nil, count: providers.count)
@@ -433,6 +434,11 @@ public actor ArtworkRouter {
     ) -> URL? {
         guard placement == .detailBackdrop else { return candidates.first?.value }
         return candidates.dropFirst().first?.value ?? candidates.first?.value
+    }
+
+    private static func checkedArtwork(_ url: URL?, source: MetadataSource) async -> URL? {
+        guard source == .wikidata || source == .wikipedia else { return url }
+        return await CommonsArtwork.shared.approved(url)
     }
 
     private func configuredProviders(

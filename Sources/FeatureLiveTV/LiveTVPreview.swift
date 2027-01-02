@@ -501,7 +501,7 @@ struct LiveTVPreviewHero: View {
         .overlay(alignment: reservesPhysicalRightCorner && layoutDirection == .rightToLeft ? .topLeading : .topTrailing) {
             let url = showsProgrammeArtwork && !isLoading ? program?.details?.artworkURL : nil
             ZStack {
-                if let url, url != channel?.logoURL {
+                if let url, url != channel?.preferredLogoURL {
                     FallbackAsyncImage(references: [.remote(url)], variant: .heroPreview) { image in
                         image.resizable().scaledToFit()
                     } placeholder: { Color.clear }

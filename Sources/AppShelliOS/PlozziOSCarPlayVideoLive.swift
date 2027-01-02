@@ -100,7 +100,7 @@ extension PlozziOSCarPlayVideoBrowser {
 
             let logoTask = Task { @MainActor in
                 for (row, channel) in rows {
-                    guard let url = channel.logoURL else { continue }
+                    guard let url = channel.preferredLogoURL else { continue }
                     guard !Task.isCancelled, current, catalog.validateScope() else { return }
                     guard catalog.allows(channel) else { continue }
                     if ChannelLogoUIKitLoader.cached(for: url, prefersLight: false) != nil {
@@ -576,7 +576,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
     }
 
     private func ensureArtwork(for program: LiveTVProgram?) {
-        let key = ArtworkKey(guideURL: program?.details?.artworkURL, logoURL: channel.logoURL)
+        let key = ArtworkKey(guideURL: program?.details?.artworkURL, logoURL: channel.preferredLogoURL)
         guard key != artworkKey else { return }
         artworkKey = key
         artworkTask?.cancel()

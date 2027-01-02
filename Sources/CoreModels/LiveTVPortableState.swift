@@ -424,6 +424,7 @@ public struct LiveTVPortableRecord: Codable, Equatable, Sendable {
             }
         case .channel:
             guard let channel,
+                  channel.metadata?.logoURL.map(LiveTVChannelMetadataOverride.acceptsLogo) ?? true,
                   [channel.hiddenName, channel.favoriteName, channel.metadata?.name,
                    channel.metadata?.category, channel.metadata?.language, channel.metadata?.country]
                     .compactMap({ $0 }).allSatisfy({ $0.utf8.count <= 512 }),

@@ -197,6 +197,7 @@ struct UIKitGuideActions {
     let openGuideTime: () -> Void
     let openLibraryItem: ((LibraryChannelItem) -> Void)?
     let hideChannel: ((LiveTVChannel, LiveTVGuideRowID) -> Void)?
+    var editLogo: ((LiveTVChannel) -> Void)?
     let goToTop: () -> Void
     let goToNow: () -> Void
     let selectForPreview: ((LiveTVGuideRowID) -> Void)?
@@ -298,6 +299,12 @@ enum UIKitGuideMenuBuilder {
             })
         }
 
+        if !isSelection, snapshot.channel.source != .plozz, let edit = actions.editLogo {
+            primaryGroup.append(UIAction(
+                title: UIKitGuideLocalization.resolve("Logo", locale: locale),
+                image: UIImage(systemName: "photo")
+            ) { _ in edit(snapshot.channel) })
+        }
         if snapshot.canHide, let hide = actions.hideChannel {
             primaryGroup.append(UIAction(
                 title: UIKitGuideLocalization.resolve("Hide channel", locale: locale),

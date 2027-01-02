@@ -248,7 +248,7 @@ enum CarPlayLiveArtwork {
         scale: CGFloat,
         progress: CGFloat? = nil
     ) -> UIImage {
-        if let logoURL = channel.logoURL,
+        if let logoURL = channel.preferredLogoURL,
            let dark = ChannelLogoUIKitLoader.cached(for: logoURL, prefersLight: false) {
             let light = ChannelLogoUIKitLoader.cached(for: logoURL, prefersLight: true) ?? dark
             return adaptiveLogoImage(dark: dark, light: light, channelName: channel.name, size: size, scale: scale, progress: progress)
@@ -257,7 +257,7 @@ enum CarPlayLiveArtwork {
     }
 
     static func cachedNowPlayingLogo(for channel: LiveTVChannel) -> MPMediaItemArtwork? {
-        guard let logoURL = channel.logoURL,
+        guard let logoURL = channel.preferredLogoURL,
               let resolved = ChannelLogoUIKitLoader.cached(for: logoURL, prefersLight: false) else { return nil }
         return nowPlayingLogoArtwork(resolved: resolved, channelName: channel.name)
     }
@@ -277,7 +277,7 @@ enum CarPlayLiveArtwork {
            !Task.isCancelled {
             return uncroppedArtwork(from: image)
         }
-        if let logoURL = channel.logoURL,
+        if let logoURL = channel.preferredLogoURL,
            let resolved = await logoLoader(logoURL),
            !Task.isCancelled {
             return nowPlayingLogoArtwork(resolved: resolved, channelName: channel.name)

@@ -4,6 +4,7 @@ import CoreModels
 import CoreNetworking
 import CrashReporting
 import DownloadRuntime
+import MetadataKit
 import SharedRendering
 import SwiftUI
 
@@ -377,6 +378,7 @@ struct MacDiagnosticResult: View {
 
 struct MacAttributions: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var artwork: [PlozzAttribution] = []
 
     var body: some View {
         VStack(spacing: 14) {
@@ -399,6 +401,15 @@ struct MacAttributions: View {
                             }
                         }
                     }
+                    if !artwork.isEmpty {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            ForEach(artwork) { entry in
+                                Divider()
+                                Text(verbatim: entry.title).font(.headline).accessibilityAddTraits(.isHeader)
+                                Text(verbatim: entry.detail).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
@@ -406,6 +417,7 @@ struct MacAttributions: View {
         }
         .padding()
         .frame(minWidth: 480, idealWidth: 580, minHeight: 320, idealHeight: 520)
+        .task { artwork = await CommonsArtwork.shared.attributions() }
     }
 }
 

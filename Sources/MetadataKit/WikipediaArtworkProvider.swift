@@ -30,13 +30,13 @@ public struct WikipediaArtworkProvider: ArtworkProvider {
 
         switch kind {
         case .poster:
-            return URL(string: image.source ?? "")
+            return await CommonsArtwork.shared.approved(image.source.flatMap { URL(string: $0) })
         case .hero:
             guard let source = image.source,
                   let w = image.width, let h = image.height,
                   WikidataArtworkProvider.isUsableHero(width: w, height: h)
             else { return nil }
-            return URL(string: source)
+            return await CommonsArtwork.shared.approved(URL(string: source))
         case .thumbnail, .logo:
             return nil
         }

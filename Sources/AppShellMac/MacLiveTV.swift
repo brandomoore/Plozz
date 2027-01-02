@@ -283,6 +283,7 @@ private struct MacLiveChannelRow: View {
     let usesColumns: Bool
     let watch: () -> Void
     @Environment(MacSession.self) private var session
+    @State private var logoEditor: ChannelLogoEditor?
 
     struct Station: View {
         let channel: LiveTVChannel
@@ -349,6 +350,8 @@ private struct MacLiveChannelRow: View {
 
     private struct WatchButton: View {
         let channel: LiveTVChannel
+        @Environment(MacSession.self) private var session
+        @State private var resolved: (request: LiveTVChannelLogo, url: URL?)?
         let programs: [LiveTVProgram]
         let usesColumns: Bool
         let watch: () -> Void
@@ -359,7 +362,8 @@ private struct MacLiveChannelRow: View {
             let layout = usesColumns ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading))
             Button(action: watch) {
                 HStack(spacing: 16) {
-                    MacArtwork(url: channel.logoURL, maxPixels: 160) { image in
+                    let request = LiveTVChannelLogo(channel)
+                    MacArtwork(url: resolved?.request == request ? resolved?.url : channel.preferredLogoURL, maxPixels: 160) { image in
                         if let image { image.resizable().scaledToFit() }
                         else {
                             let initials = channel.name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)
@@ -369,6 +373,22 @@ private struct MacLiveChannelRow: View {
                     }
                     .padding(6).frame(width: 64, height: 46)
                     .background(palette.fill, in: .rect(cornerRadius: 6)).accessibilityHidden(true)
+                    .task(id: request, priority: .utility) {
+                        guard channel.source == .iptv || channel.customLogoURL != nil,
+                              let library = session.library, library.active else { return }
+                        let url = await request.resolve { url in
+                            guard session.library === library, library.active else { return false }
+                            do {
+                                _ = try await library.artwork.image(url: url, maxPixels: 160, library: library)
+                                return true
+                            } catch {
+                                if !Task.isCancelled { PlozzLog.networking.error("Channel logo unavailable.") }
+                                return false
+                            }
+                        }
+                        guard !Task.isCancelled, session.library === library, library.active else { return }
+                        resolved = (request, url)
+                    }
                     layout {
                         Station(channel: channel, hovered: hovered)
                             .frame(width: usesColumns && !programs.isEmpty ? 200 : nil, alignment: .leading)
@@ -420,6 +440,7 @@ private struct MacLiveChannelRow: View {
                 .accessibilityValue(Text(verbatim: channel.name))
         }
         .contextMenu { actions(title) }
+        .channelLogoEditor($logoEditor)
     }
 
     private var editableChannel: LiveTVChannel? {
@@ -438,6 +459,15 @@ private struct MacLiveChannelRow: View {
         Button("Watch this channel", systemImage: "play.fill", action: watch)
         Button(action: toggleFavorite) {
             Label { favoriteTitle } icon: { Image(systemName: "star") }
+        }
+        if channel.source != .plozz {
+            Button("Logo", systemImage: "photo") {
+                guard let current = editableChannel else { return }
+                logoEditor = ChannelLogoEditor(original: current.customLogoURL) { url in
+                    guard editableChannel == current else { return }
+                    model.setChannelLogo(url, for: current)
+                }
+            }
         }
         Divider()
         Button("Hide channel", systemImage: "eye.slash") {

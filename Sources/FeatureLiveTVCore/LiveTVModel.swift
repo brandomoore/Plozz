@@ -51,6 +51,9 @@ public struct LiveTVChannel: Codable, Identifiable, Equatable, Sendable {
     public let source: LiveTVSource
     public let tagline: String
     public let logoURL: URL?
+    public internal(set) var guideLogoURL: URL?
+    public internal(set) var customLogoURL: URL?
+    public var preferredLogoURL: URL? { customLogoURL ?? logoURL ?? guideLogoURL }
     public let streamURL: URL?
     public let logoNeedsDarkBackground: Bool
     public let guideID: String?
@@ -178,7 +181,7 @@ public struct LiveTVProgram: Codable, Identifiable, Equatable, Sendable {
 extension LiveTVChannel {
     public func playerItem(program: LiveChannelProgramInfo?) -> LiveChannelOnNowItem {
         LiveChannelOnNowItem(
-            channelID: id, channelName: name, number: number, logoURL: logoURL,
+            channelID: id, channelName: name, number: number, logoURL: preferredLogoURL,
             plozzChannelID: source == .plozz ? id : nil,
             plozzChannelMood: source == .plozz ? plozzChannelMood : nil, program: program
         )
@@ -943,8 +946,17 @@ public final class LiveTVModel {
     }
 
     @discardableResult
+    public func setChannelLogo(_ url: URL?, for channel: LiveTVChannel) -> Bool {
+        guard self.channel(id: channel.id) == channel, channel.source != .plozz, preferencesIssue == nil else { return false }
+        var value = channelOverrides[channel.id] ?? .init()
+        value.logoURL = url
+        return setMetadataOverride(value == .init() ? nil : value, channelID: channel.id)
+    }
+
+    @discardableResult
     public func setMetadataOverride(_ value: LiveTVChannelMetadataOverride?, channelID: String) -> Bool {
         if let value {
+            guard value.logoURL.map(LiveTVChannelMetadataOverride.acceptsLogo) ?? true else { return false }
             guard [value.name, value.category, value.language, value.country].compactMap({ $0 }).allSatisfy({
                 !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 512
             }) else { return false }
@@ -1394,7 +1406,7 @@ public final class LiveTVModel {
             let name = value?.name ?? (cleanChannelNames && channel.source == .iptv
                 ? IPTVChannelName.cleaned(channel.name) : channel.name)
             guard value != nil || name != channel.name else { return channel }
-            return LiveTVChannel(
+            var named = LiveTVChannel(
                 id: channel.id, number: channel.number, name: name,
                 category: value?.category ?? channel.category, symbol: channel.symbol, accent: channel.accent,
                 source: channel.source, tagline: channel.tagline, logoURL: channel.logoURL,
@@ -1405,6 +1417,9 @@ public final class LiveTVModel {
                 plozzChannelMood: channel.plozzChannelMood, replayAvailability: channel.replayAvailability,
                 providerNumber: channel.providerNumber
             )
+            named.guideLogoURL = channel.guideLogoURL
+            if let url = value?.logoURL, LiveTVChannelMetadataOverride.acceptsLogo(url) { named.customLogoURL = url }
+            return named
         }
     }
 

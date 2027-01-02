@@ -58,7 +58,12 @@ final class LiveTVIndexedCacheTests: XCTestCase {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyyMMddHHmmss Z"
         var xml = "<tv>"
-        for index in 0..<48 { xml += "<channel id=\"g\(index)\"><display-name>Channel \(index)</display-name></channel>" }
+        for index in 0..<48 {
+            xml += """
+            <channel id="g\(index)"><display-name>Channel \(index)</display-name>
+            <icon src="https://example.test/g\(index).png"/></channel>
+            """
+        }
         for slot in -16..<(7 * 96) {
             let start = now.addingTimeInterval(Double(slot) * 900)
             let end = start.addingTimeInterval(900)
@@ -82,6 +87,7 @@ final class LiveTVIndexedCacheTests: XCTestCase {
         await imports.loadGuideWindow(channelIDs: model.channels.map(\.id), range: range, into: model)
         XCTAssertNil(imports.cacheFailure)
         for channel in model.channels {
+            XCTAssertEqual(channel.guideLogoURL?.deletingPathExtension().lastPathComponent, channel.guideID)
             XCTAssertFalse(model.earlierPrograms(for: channel.id).isEmpty)
             XCTAssertEqual(model.programs(for: channel.id, from: range.start, hours: 24).count, 96)
         }

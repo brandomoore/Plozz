@@ -70,7 +70,7 @@ public enum HomeLiveTVCatalogProjection {
                     serverAuthorizationID: routeAuthorizationID
                 ),
                 name: channel.name, sourceName: sourceName, number: channel.number,
-                logoURL: channel.logoURL, organizationMetadata: channel.organizationMetadata, providerNumber: channel.providerNumber
+                logoURL: channel.preferredLogoURL, organizationMetadata: channel.organizationMetadata, providerNumber: channel.providerNumber
             )
         }
     }

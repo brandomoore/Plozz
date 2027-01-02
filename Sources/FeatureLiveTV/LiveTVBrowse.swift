@@ -36,6 +36,7 @@ struct LiveTVBrowser: View {
     let reload: () -> Void
     var openChannelManagement: (() -> Void)?
     var hideChannel: ((LiveTVChannel, LiveTVGuideRowID) -> Void)?
+    var editLogo: ((LiveTVChannel) -> Void)?
     var selectionAction: LocalizedStringResource?
     var selectedChannelIDs: Set<String> = []
     var libraryCatalog: LiveTVLibraryCatalogRevision?
@@ -175,6 +176,7 @@ struct LiveTVBrowser: View {
                             openGuideTime: openGuideTime,
                             openLibraryItem: openLibraryItem,
                             hideChannel: hideChannel,
+                            editLogo: editLogo,
                             goToTop: { goToTop(scrollTo: uikitGuide.scrollTo) },
                             goToNow: goToNow,
                             selectForPreview: previewChannel,

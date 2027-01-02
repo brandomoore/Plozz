@@ -11,6 +11,7 @@ import FeatureSettings
 import FeatureHomeCore
 import FeatureMusic
 import FeatureSyncSetup
+import MetadataKit
 import SwiftUI
 import UIKit
 
@@ -3073,6 +3074,8 @@ private struct PlozziOSNightShiftSettingsView: View {
 }
 
 private struct PlozziOSAttributionsView: View {
+    @State private var artwork: [PlozzAttribution] = []
+
     var body: some View {
         List {
             Text(PlozzAttributions.introduction)
@@ -3081,7 +3084,7 @@ private struct PlozziOSAttributionsView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-            ForEach(PlozzAttributions.entries) { entry in
+            ForEach(PlozzAttributions.entries + artwork) { entry in
                 SettingsSectionGroup(verbatim: entry.title) {
                     Text(verbatim: entry.detail)
                     if !entry.licenses.isEmpty {
@@ -3092,6 +3095,7 @@ private struct PlozziOSAttributionsView: View {
         }
         .settingsPageSurface()
         .navigationTitle("Attributions")
+        .task { artwork = await CommonsArtwork.shared.attributions() }
     }
 }
 

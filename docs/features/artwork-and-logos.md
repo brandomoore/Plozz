@@ -9,6 +9,7 @@ providers Plozz can use. Each viewer chooses which artwork to see first.
 - `metadata-priority` Use Plozz's recommended order for each kind of information or set one custom priority list.
 - `metadata-library` Turn off individual providers or disable them all to use only the metadata in your library.
 - `metadata-diagnostics` Check provider health and manage the space used by artwork and lookups.
+- `artwork-credits` Find Wikimedia Commons file credits in Settings → Attributions.
 - `artwork-source` Prefer library or provider artwork, or let Plozz choose by view.
 - `artwork-views` Choose backgrounds, logos, posters and thumbnails for specific screens without changing the rest.
 - `plain-text-titles` Show library titles instead of logos without changing artwork sources.
@@ -38,6 +39,8 @@ embedded in a background image stays visible.
 
 Preconditions: Use an isolated household with distinguishable library and
 online logos for the same title. Note the current settings.
+
+For a Commons image, check **Attributions** for its file and license.
 
 Switch only the Continue Watching source. Compare the visible logo on Home
 and in the player panel; the detail page should keep its own preference.

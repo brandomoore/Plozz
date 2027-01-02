@@ -1,6 +1,7 @@
 import CoreUI
 import CoreModels
 import FeatureLiveTVCore
+import SharedRendering
 import SwiftUI
 
 #if DEBUG
@@ -87,6 +88,7 @@ public struct LiveTVView<PlayerContent: View>: View {
     @State private var isPortraitCanvas = false
     @State private var needsPreviewChoice = false
     @State private var selectedChannelID: String?
+    @State private var logoEditor: ChannelLogoEditor?
     @State private var selectedRowID: LiveTVGuideRowID?
     @State private var isSearching = false
     #if os(iOS)
@@ -1087,6 +1089,7 @@ public struct LiveTVView<PlayerContent: View>: View {
         } message: { failure in
             Text(failure.message)
         }
+        .channelLogoEditor($logoEditor)
         .alert("Live TV preferences unavailable", isPresented: Binding(
             get: { isActive && sheet == nil && model.preferencesIssue != nil },
             set: { if !$0 { model.dismissPreferencesIssue() } }
@@ -1382,6 +1385,7 @@ public struct LiveTVView<PlayerContent: View>: View {
         }
         .onChange(of: isProfileAuthorized(), initial: true) { _, authorized in
             if !authorized {
+                logoEditor = nil
                 enrollment.invalidate()
                 loadedRequest = nil
             }
@@ -2122,6 +2126,7 @@ public struct LiveTVView<PlayerContent: View>: View {
             reload: { reloadLibrary?(); requestCatalogRefresh() },
             openChannelManagement: { sheet = .organization },
             hideChannel: hideChannel,
+            editLogo: editLogo,
             selectionAction: multiviewSelection?.title,
             selectedChannelIDs: multiviewSelection == nil ? [] : Set(multiview.panes.compactMap { $0.channel?.id }),
             libraryCatalog: libraryCatalogRevision,
@@ -2632,6 +2637,15 @@ public struct LiveTVView<PlayerContent: View>: View {
         #if os(tvOS)
         preview.requestBrowsingFocus()
         #endif
+    }
+
+    private func editLogo(_ channel: LiveTVChannel) {
+        guard isActive, isProfileAuthorized(), model.channel(id: channel.id) == channel else { return }
+        let authorization = isProfileAuthorized
+        logoEditor = ChannelLogoEditor(original: channel.customLogoURL) { [model] url in
+            guard authorization() else { return }
+            model.setChannelLogo(url, for: channel)
+        }
     }
 
     private func hideChannel(_ channel: LiveTVChannel, from row: LiveTVGuideRowID) {

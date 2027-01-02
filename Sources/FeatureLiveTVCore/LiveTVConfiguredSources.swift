@@ -37,7 +37,7 @@ enum LiveTVConfiguredSources {
             },
             matchedChannelCount: guide.matchedChannelCount, guideChannelCount: guide.guideChannelCount,
             programCount: guide.programCount, coverageStart: guide.coverageStart, coverageEnd: guide.coverageEnd,
-            matches: guide.matches, guideChannels: guide.guideChannels
+            matches: guide.matches, guideChannels: guide.guideChannels, guideIcons: guide.guideIcons
         )
     }
 

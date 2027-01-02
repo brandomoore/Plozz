@@ -5,7 +5,7 @@ import CoreNetworking
 public struct WikipediaEnrichmentProvider: MetadataEnrichmentProvider {
     public let id: MetadataSource = .wikipedia
     public let capabilities: Set<MetadataCapability> = [.canonicalText, .poster, .backdrop, .logo]
-    public let policy = ProviderPolicy(requestsPerSecond: 1, burst: 2, version: 3)
+    public let policy = ProviderPolicy(requestsPerSecond: 1, burst: 2, version: 4)
     private let http: MetadataDiscoveryHTTPClient
     private let artwork: ArtworkEnrichmentAdapter
 

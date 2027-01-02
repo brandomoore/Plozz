@@ -17,6 +17,7 @@ public struct LiveTVGuideImport: Codable, Sendable {
     public let coverageEnd: Date?
     public let matches: [String: LiveTVGuideMatch]
     public let guideChannels: [String: [String]]
+    public let guideIcons: [String: URL]?
 
     public init(
         programs: [LiveTVProgram],
@@ -27,6 +28,7 @@ public struct LiveTVGuideImport: Codable, Sendable {
         coverageEnd: Date?,
         matches: [String: LiveTVGuideMatch] = [:],
         guideChannels: [String: [String]] = [:],
+        guideIcons: [String: URL]? = nil,
         sourceProgramCount: Int? = nil
     ) {
         self.programs = programs
@@ -37,12 +39,13 @@ public struct LiveTVGuideImport: Codable, Sendable {
         self.coverageEnd = coverageEnd
         self.matches = matches
         self.guideChannels = guideChannels
+        self.guideIcons = guideIcons
         self.sourceProgramCount = sourceProgramCount
     }
 }
 
 public struct LiveTVXMLTVParser: Sendable {
-    static let cacheVersion = 3
+    static let cacheVersion = 4
     public static let maximumCompressedBytes = XMLTVResourceLimits.compressedBytes
     public static let maximumExpandedBytes = XMLTVResourceLimits.expandedBytes
     public static let maximumGuideChannels = 100_000
@@ -253,7 +256,7 @@ public struct LiveTVXMLTVParser: Sendable {
         let result = try programmeDelegate.makeResult(
             guideChannelCount: guideChannels.count,
             assignments: matching.assignments,
-            guideChannels: guideChannels
+            guideChannels: guideChannels, guideIcons: metadataDelegate.guideIcons
         )
         if !channels.isEmpty {
             programmeDelegate.logSummary(
@@ -320,6 +323,7 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
     private let upperBound: Date?
     private let preferredLanguage: String?
     private(set) var guideChannels: [String: [String]] = [:]
+    private(set) var guideIcons: [String: URL] = [:]
     private var mergedChannelNames: [String: Set<String>] = [:]
     private(set) var undeclaredGuideIDs = Set<String>()
     private(set) var retainedTextBytes: Int
@@ -441,7 +445,7 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
     func makeResult(
         guideChannelCount: Int,
         assignments: [String: LiveTVGuideMatch],
-        guideChannels: [String: [String]]
+        guideChannels: [String: [String]], guideIcons: [String: URL]
     ) throws -> LiveTVGuideImport {
         if isCancelled() {
             throw LiveTVSourceImportError.cancelled
@@ -468,6 +472,7 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
             coverageEnd: coverageEnd,
             matches: assignments,
             guideChannels: guideChannels,
+            guideIcons: guideIcons.isEmpty ? nil : guideIcons,
             sourceProgramCount: sourceProgramCount
         )
     }
@@ -618,6 +623,17 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
             switch pass {
             case .metadata where insideChannel && elementName == "display-name":
                 beginText(for: elementName)
+            case .metadata where insideChannel && elementName == "icon":
+                guard let id = currentChannelID, guideIcons[id] == nil,
+                      let address = attributeDict["src"], address.utf8.count <= 4096,
+                      let url = URL(string: address), let host = url.host, !host.isEmpty,
+                      ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                      url.user == nil, url.password == nil else { return }
+                let bytes = address.utf8.count + id.utf8.count
+                guard retainedTextBytes + currentChannelTextBytes + bytes <= LiveTVXMLTVParser.maximumRetainedTextBytes
+                else { return }
+                retainedTextBytes += bytes
+                guideIcons[id] = url
             case .programmes where insideProgramme
                 && ["title", "sub-title", "desc", "episode-num", "category", "language"].contains(elementName):
                 beginText(for: elementName, language: attributeDict["lang"])

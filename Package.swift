@@ -595,11 +595,11 @@ let package = Package(
         ),
         .target(
             name: "FeatureLiveTVCore",
-            dependencies: ["CoreModels", "CoreNetworking"]
+            dependencies: ["CoreModels", "CoreNetworking", "MetadataKit"]
         ),
         .target(
             name: "FeatureLiveTV",
-            dependencies: ["CoreModels", "CoreUI", "FeatureLiveTVCore"]
+            dependencies: ["CoreModels", "CoreUI", "FeatureLiveTVCore", "SharedRendering"]
         ),
         .target(
             name: "TrackerSettingsUI",
@@ -612,7 +612,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureSettings",
-            dependencies: ["SharedRendering", "CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
+            dependencies: ["SharedRendering", "CoreModels", "CoreUI", "CoreNetworking", "MetadataKit", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
         ),
         .target(
             name: "FeatureProfiles",

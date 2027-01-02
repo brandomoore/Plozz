@@ -215,6 +215,7 @@ extension LiveTVSort {
 
 struct LiveTVStationMark: View {
     let channel: LiveTVChannel
+    @State private var resolved: (request: LiveTVChannelLogo, url: URL?)?
     var size: CGFloat = LiveTVLayout.stationSize
     var plateSize: CGSize? = nil
     var cornerRadius: CGFloat = LiveTVLayout.logoRadius
@@ -231,14 +232,24 @@ struct LiveTVStationMark: View {
     }
 
     var body: some View {
+        let request = LiveTVChannelLogo(channel)
+        let url = resolved?.request == request ? resolved?.url : channel.preferredLogoURL
         ChannelLogoArtwork(
-            name: channel.name, logoURL: channel.logoURL, size: dimensions,
+            name: channel.name, logoURL: url, size: dimensions,
             cornerRadius: cornerRadius, artworkInset: artworkInset,
             horizontalArtworkInset: horizontalContentInset,
             plozzChannelID: channel.source == .plozz ? channel.id : nil,
             plozzChannelMood: channel.plozzChannelMood,
             usesControlBackground: usesControlBackground
         )
+        .task(id: request, priority: .utility) {
+            guard channel.source == .iptv || channel.customLogoURL != nil else { return }
+            let url = await request.resolve { url in
+                await ChannelLogoUIKitLoader.load(for: url, prefersLight: false) != nil
+            }
+            guard !Task.isCancelled else { return }
+            resolved = (request, url)
+        }
     }
 }
 

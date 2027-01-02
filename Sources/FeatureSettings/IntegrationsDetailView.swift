@@ -2,6 +2,7 @@
 import SwiftUI
 import CoreModels
 import CoreUI
+import MetadataKit
 import TraktService
 import SimklService
 import WetrakrService
@@ -504,16 +505,18 @@ struct DeviceCodeConnectingView: View {
 }
 
 struct AttributionsDetailView: View {
+    @State private var artwork: [PlozzAttribution] = []
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: 24) {
                 SettingsPageHeader(SettingsCopy.attributions)
                 Text(PlozzAttributions.introduction)
                     .font(.callout)
                     .plozzForeground(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                ForEach(PlozzAttributions.entries) { entry in
+                ForEach(PlozzAttributions.entries + artwork) { entry in
                     AttributionCard(
                         title: entry.title,
                         text: entry.detail,
@@ -526,6 +529,7 @@ struct AttributionsDetailView: View {
             .padding(.vertical, 24)
         }
         .scrollClipDisabled()
+        .task { artwork = await CommonsArtwork.shared.attributions() }
     }
 
 }

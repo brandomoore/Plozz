@@ -2,6 +2,63 @@ import XCTest
 @testable import MetadataKit
 
 final class KeylessArtworkProviderTests: XCTestCase {
+    func testWikidataKeepsOnlyUnambiguousStationFiles() throws {
+        let json = """
+        {"results":{"bindings":[
+          {"label":{"value":"Local"},"logo":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Local%20TV.svg"}},
+          {"label":{"value":"News"},"logo":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Local.svg"}},
+          {"label":{"value":"NEWS"},"logo":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/World.svg"}}
+        ]}}
+        """
+        let directory = try JSONDecoder().decode(WikidataStations.Response.self, from: Data(json.utf8))
+        XCTAssertEqual(directory.files, ["local": "Local TV.svg"])
+    }
+
+    func testCommonsChecksTheExactFileAndRequiresCompleteCreditBeforeReuse() throws {
+        func credit(_ license: String, artist: String = "", restrictions: String = "") -> CommonsArtwork.Credit? {
+            let json = """
+            {"query":{"pages":[{"title":"File:Station.svg","imageinfo":[{"extmetadata":{
+              "LicenseShortName":{"value":"\(license)"},"Artist":{"value":"\(artist)"},
+              "Restrictions":{"value":"\(restrictions)"},"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"}
+            }}]}]}}
+            """
+            return CommonsArtwork.credit(for: "Station.svg", data: Data(json.utf8))
+        }
+        XCTAssertNil(credit("CC BY 4.0"))
+        XCTAssertNil(credit("CC BY-NC 4.0", artist: "Artist"))
+        XCTAssertNil(credit("CC BY-SA 4.0", artist: "Artist"))
+        XCTAssertNil(credit("Public domain", restrictions: "trademark"))
+        XCTAssertNotNil(credit("Public domain"))
+        let detail = try XCTUnwrap(credit("CC BY 4.0", artist: "<b>Artist</b>")).attribution.detail
+        XCTAssertTrue(detail.contains("Artist\nCC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/"))
+        XCTAssertTrue(detail.contains("commons.wikimedia.org/wiki/File:Station.svg"))
+    }
+
+    func testCommonsRequiresACreditOnDiskAndRejectsLocalWikipediaFairUseImages() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let http = MetadataDiscoveryHTTPClient { request in
+            let url = try XCTUnwrap(request.url)
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            XCTAssertEqual(query?.first { $0.name == "titles" }?.value, "File:A+B & C.png")
+            XCTAssertFalse(url.absoluteString.contains("+"))
+            let json = """
+            {"query":{"pages":[{"title":"File:A+B & C.png","imageinfo":[{"extmetadata":{
+              "LicenseShortName":{"value":"CC0"}
+            }}]}]}}
+            """
+            return (Data(json.utf8), try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)))
+        }
+        let store = CommonsArtwork(directory: folder, http: http)
+        let local = URL(string: "https://upload.wikimedia.org/wikipedia/en/a/a0/File.png")
+        let denied = await store.approved(local)
+        XCTAssertNil(denied)
+        let image = try XCTUnwrap(WikidataArtworkProvider.commonsFileURL("A+B & C.png", width: 800))
+        let approved = await store.approved(image)
+        XCTAssertEqual(approved, image)
+        let credits = await CommonsArtwork(directory: folder, http: http).attributions()
+        XCTAssertEqual(credits.map(\.title), ["A+B & C.png"])
+    }
 
     // MARK: - Wikidata: Commons URL building
 

@@ -23,16 +23,16 @@ public struct WikidataArtworkProvider: ArtworkProvider {
 
         switch kind {
         case .logo:
-            return Self.logoURL(from: claims, qid: qid, contentType: query.contentType)
+            return await CommonsArtwork.shared.approved(Self.logoURL(from: claims, qid: qid, contentType: query.contentType))
         case .poster:
             guard let file = Self.filename(in: claims, qid: qid, property: "P18") else { return nil }
-            return Self.commonsFileURL(file, width: Self.width(for: .poster))
+            return await CommonsArtwork.shared.approved(Self.commonsFileURL(file, width: Self.width(for: .poster)))
         case .hero:
             guard let file = Self.filename(in: claims, qid: qid, property: "P18"),
                   let size = await imageSize(of: file),
                   Self.isUsableHero(width: size.width, height: size.height)
             else { return nil }
-            return Self.commonsFileURL(file, width: Self.width(for: .hero))
+            return await CommonsArtwork.shared.approved(Self.commonsFileURL(file, width: Self.width(for: .hero)))
         case .thumbnail:
             return nil
         }
@@ -42,7 +42,7 @@ public struct WikidataArtworkProvider: ArtworkProvider {
 
     func logoURL(forQID qid: String, contentType: ContentType) async -> URL? {
         guard let claims = await fetchClaims(qid: qid) else { return nil }
-        return Self.logoURL(from: claims, qid: qid, contentType: contentType)
+        return await CommonsArtwork.shared.approved(Self.logoURL(from: claims, qid: qid, contentType: contentType))
     }
 
     private func resolveQID(for query: MetadataQuery) async -> String? {

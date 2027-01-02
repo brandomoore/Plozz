@@ -92,7 +92,9 @@ that every change in that PR was adopted.
   with fewer rewind control updates adapted from [#705](https://github.com/brandomoore/Plozz/pull/705)
   and faster lineup loading, search, guide updates and poster rendering adapted from
   [#706](https://github.com/brandomoore/Plozz/pull/706). The guide redesign was not
-  adopted. Further adaptations from #704 cover playlist
+  adopted. The network directory, logo ranking and station matching in
+  #704 also informed the provider-first channel logo fallback.
+  Further adaptations from #704 cover playlist
   channel identity, mixed playlists, sign-in races, file seeks, cancelled
   channel switches and log redaction.
 - Live source teardown, stream clock alignment and rewind buffering in the

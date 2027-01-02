@@ -16,6 +16,56 @@ private extension LiveTVImportModel {
 
 @MainActor
 final class LiveTVImportModelTests: XCTestCase {
+    func testGuideIconFollowsVerifiedStationAndNeverReplacesWorkingPlaylistLogo() async throws {
+        let channel = LiveTVChannel(
+            id: "channel", number: 1, name: "Station", category: "News", symbol: "tv", accent: 0,
+            source: .iptv, tagline: "", logoURL: URL(string: "https://example.test/playlist.png"), guideID: "station"
+        )
+        let xml = """
+        <tv>
+          <channel id="station"><display-name>Station</display-name><icon src="https://example.test/guide.png"/></channel>
+          <programme channel="station" start="20260101000000 +0000" stop="20260101010000 +0000">
+            <title>News</title><icon src="https://example.test/program.png"/>
+          </programme>
+        </tv>
+        """
+        let now = Date(timeIntervalSince1970: 1_767_225_600)
+        let source = testSources()[0]
+        let guide = try LiveTVXMLTVParser().parseXML(data: Data(xml.utf8), channels: [channel], now: now)
+        let loader = MultiGuideLoader(channels: [channel], guides: [source.url: guide])
+        let model = LiveTVModel(now: now, channels: [])
+        let imports = LiveTVImportModel(sources: [source], loader: loader)
+        await imports.reload(into: model)
+        let station = try XCTUnwrap(model.channel(id: channel.id))
+        XCTAssertEqual(station.preferredLogoURL, channel.logoURL)
+        let fallback = await LiveTVChannelLogo(station).resolve(lookup: { _, _ in
+            XCTFail("Guide artwork should not require a metadata lookup")
+            return nil
+        }) { $0 != channel.logoURL }
+        XCTAssertEqual(fallback?.lastPathComponent, "guide.png")
+        XCTAssertEqual(model.currentProgram(for: channel.id)?.details?.artworkURL?.lastPathComponent, "program.png")
+    }
+
+    func testLogoOverrideIsScopedAndResetPreservesOtherEdits() async throws {
+        let channel = LiveTVCatalog.channels[0]
+        let model = LiveTVModel(channels: [channel])
+        XCTAssertTrue(model.setMetadataOverride(.init(name: "Custom"), channelID: channel.id))
+        let renamed = try XCTUnwrap(model.channel(id: channel.id))
+        let url = try XCTUnwrap(URL(string: "https://example.test/custom.png"))
+        XCTAssertFalse(model.setChannelLogo(url, for: channel))
+        XCTAssertFalse(model.setChannelLogo(URL(string: "https://example.test/icon?token=x"), for: renamed))
+        XCTAssertTrue(model.setChannelLogo(url, for: renamed))
+        let changed = try XCTUnwrap(model.channel(id: channel.id))
+        XCTAssertEqual(changed.preferredLogoURL, url)
+        let actual = await LiveTVChannelLogo(changed).resolve(lookup: { _, _ in
+            XCTFail("Do not call a directory when the playlist image works")
+            return nil
+        }) { $0 != url }
+        XCTAssertEqual(actual, channel.logoURL)
+        XCTAssertTrue(model.setChannelLogo(nil, for: changed))
+        XCTAssertEqual(model.channel(id: channel.id), renamed)
+    }
+
     func testChannelNamePreviewUsesAuthorizedOriginalIPTVNamesAndExcludesOverridesAndHiddenChannels() async throws {
         var authorized = true
         let channels = ["## News H D ##", "|UK| Sport U H D", "** Films F H D **", "## Plex H D ##"]

@@ -9,6 +9,7 @@ experimental. Bring your own TV source or turn your library into channels.
 - `live-library` Generate Plozz Channels or build a custom lineup.
 - `live-guide` Browse by source or category and search for channels and programs.
 - `live-organize` Favorite or hide channels and change their order.
+- `live-logos` Choose a channel logo or let Plozz find one.
 - `live-watch` Watch full screen, rewind within the live buffer or replay a program where available.
 - `live-multiview` Watch several channels together, choose which one you hear and save the layout.
 
@@ -50,8 +51,12 @@ separate from the main [Search](search.md) page.
   Press Command-R to refresh channels and listings.
 
 Hold a channel in the guide or right-click on Mac to favorite or hide
-it. On Apple TV, iPhone and iPad, open a program’s menu for **Replay**
-or **Watch from Start** where available.
+it. For external channels, choose **Logo** to set a direct HTTPS image
+or **Reset** to restore the source logo. IPTV can also use a matched
+guide icon, then enabled [metadata providers](artwork-and-logos.md).
+
+On Apple TV, iPhone and iPad, open a program’s menu for **Replay** or
+**Watch from Start** where available.
 
 While watching, open **Multiview** to add channels. Choose a picture for
 audio and use the star to save the combination for later in **Multiviews**.
@@ -62,6 +67,9 @@ Preconditions: Use a [test source](README.md#live-test-setup) with two
 categories and current listings. Mute playback. Without a subscription,
 use the [IPTV lab](../live-checks.md#iptv-lab-optional) for channels, listings
 and Apple TV guide travel during playback.
+
+On a channel with a logo, save a different image, reopen **Logo** and
+reset it. The original returns without changing the channel or schedule.
 
 On Apple TV, iPhone or iPad, note your category and place in the guide.
 Search for a channel in another category and a program from the selected source.

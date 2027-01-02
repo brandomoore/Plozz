@@ -947,7 +947,7 @@ struct LiveTVMultiviewFocusCaption: View {
     var body: some View {
         HStack(spacing: 12) {
             if let channel {
-                if channel.logoURL != nil || channel.source == .plozz {
+                if channel.preferredLogoURL != nil || channel.source == .plozz {
                     LiveTVStationMark(channel: channel, size: 32, cornerRadius: 6)
                 }
                 Text(verbatim: channel.name)

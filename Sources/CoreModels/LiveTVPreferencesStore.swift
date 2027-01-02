@@ -19,6 +19,12 @@ public struct LiveTVChannelMetadataOverride: Codable, Equatable, Sendable {
     public var category: String?
     public var language: String?
     public var country: String?
+    public var logoURL: URL?
+
+    public static func acceptsLogo(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.isEmpty == false && url.user == nil
+            && url.password == nil && url.query == nil && url.fragment == nil && url.absoluteString.utf8.count <= 1024
+    }
 
     public init(name: String? = nil, category: String? = nil, language: String? = nil, country: String? = nil) {
         self.name = name
